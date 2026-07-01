@@ -1,0 +1,368 @@
+import apiClient from "../../../shared/services/api.client";
+import { getDb } from "../../../shared/database/database";
+import { queueService } from "./queue.service";
+import { getHandler } from "../utils/handlerRegistry";
+import { attendanceReplicateService } from "../../attendance/services/attendanceReplicate.service";
+import { conductReplicateService } from "../../behavior/services/conductReplicate.service";
+import { gradingReplicateService } from "../../grading/services/gradingReplicate.service";
+import type {
+  SyncPushResponse,
+  SyncPullResponse,
+} from "../../../shared/types/sync.types";
+import type { ResponseApi } from "../../../shared/types/api.types";
+import { useSessionStore } from "../../../shared/store/session.store";
+
+const META_LAST_PULL = "last_pull_timestamp";
+const PUSH_RETRY_ATTEMPTS = 3;
+const PUSH_RETRY_DELAY_MS = 1500;
+
+const REPLICATE_PULL_SOURCES = new Set(["conduct_incident", "student_note"]);
+
+let lastPullTimestamp: string | null = null;
+let isSyncing = false;
+
+function sq(v: unknown): string {
+  if (v === null || v === undefined) return "NULL";
+  if (typeof v === "number") return String(v);
+  return `'${String(v).replace(/'/g, "''")}'`;
+}
+
+function captureDb(statements: string[]) {
+  return {
+    runAsync: (sql: string, ...params: unknown[]) => {
+      let idx = 0;
+      const formatted = sql.replace(/\?/g, () => sq(params[idx++]));
+      statements.push(formatted);
+      return Promise.resolve({} as any);
+    },
+    getFirstAsync: () => Promise.resolve(null),
+    getAllAsync: () => Promise.resolve([]),
+  };
+}
+
+async function loadLastPullTimestamp(): Promise<string | null> {
+  const db = getDb();
+  try {
+    const row = await db.getFirstAsync<{ value: string }>(
+      "SELECT value FROM sync_meta WHERE key = ?",
+      META_LAST_PULL,
+    );
+    return row?.value ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveLastPullTimestamp(ts: string): Promise<void> {
+  const db = getDb();
+  try {
+    await db.runAsync(
+      "INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)",
+      META_LAST_PULL,
+      ts,
+    );
+    lastPullTimestamp = ts;
+  } catch {
+    lastPullTimestamp = ts;
+  }
+}
+
+async function shouldSkipPullUpsert(
+  dbTable: string,
+  recordUuid: string,
+  payload: Record<string, unknown>,
+): Promise<boolean> {
+  const db = getDb();
+  try {
+    const local = await db.getFirstAsync<{
+      sync_status: string;
+      sync_version: number;
+    }>(
+      `SELECT sync_status, sync_version FROM ${dbTable} WHERE uuid = ?`,
+      recordUuid,
+    );
+
+    if (!local) return false;
+    if (local.sync_status === "pending") return true;
+
+    const incoming = Number(payload.sync_version) || 0;
+    return incoming < local.sync_version;
+  } catch {
+    return false;
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function markQueueAndRecordSynced(
+  batch: string[],
+  item: { id?: number; source_table: string },
+  recordUuid: string,
+): void {
+  if (item.id === undefined) return;
+  batch.push(
+    `UPDATE sync_queue SET status = 'synced', attempts = 0 WHERE id = ${sq(item.id)};`,
+  );
+  const handler = getHandler(item.source_table);
+  const tbl = handler?.dbTable ?? "attendance";
+  batch.push(
+    `UPDATE ${tbl} SET sync_status = 'synced', updated_at = datetime('now') WHERE uuid = ${sq(recordUuid)};`,
+  );
+}
+
+async function reconcilePendingAttendance(): Promise<void> {
+  const db = getDb();
+  try {
+    const rows = await db.getAllAsync<{
+      uuid: string;
+      id: number | null;
+      enrollment_id: number;
+      teacher_subject_section_id: number;
+      academic_period_id: number;
+      attendance_status_id: number;
+      absence_type_id: number | null;
+      attendance_date: string;
+      observation: string;
+      sync_version: number;
+      class_schedule_id: number | null;
+    }>(
+      `SELECT a.uuid, a.id, a.enrollment_id, a.teacher_subject_section_id,
+              a.academic_period_id, a.attendance_status_id, a.absence_type_id,
+              a.attendance_date, COALESCE(a.observation, '') as observation,
+              a.sync_version, a.class_schedule_id
+       FROM attendance a
+       WHERE a.sync_status = 'pending'
+         AND NOT EXISTS (
+           SELECT 1 FROM sync_queue q
+           WHERE q.record_uuid = a.uuid AND q.status = 'pending'
+         )`,
+    );
+
+    for (const row of rows) {
+      const operation = row.id ? "UPDATE" : "CREATE";
+      const payload: Record<string, unknown> = {
+        enrollment_id: row.enrollment_id,
+        teacher_subject_section_id: row.teacher_subject_section_id,
+        academic_period_id: row.academic_period_id,
+        attendance_date: row.attendance_date,
+        attendance_status_id: row.attendance_status_id,
+        absence_type_id: row.absence_type_id,
+        observation: row.observation,
+        sync_version: row.sync_version,
+      };
+      if (row.class_schedule_id != null) {
+        payload.class_schedule_id = row.class_schedule_id;
+      }
+      await queueService.enqueue("attendance", operation, row.uuid, payload);
+    }
+  } catch {
+    console.error("Error recolectando pendientes de asistencia");
+  }
+}
+
+export const syncService = {
+  async pushChanges(): Promise<void> {
+    await reconcilePendingAttendance();
+    await queueService.resetErrors();
+
+    const pending = await queueService.getPending();
+    if (pending.length === 0) return;
+
+    const operations = pending.map((item) => ({
+      source_table: item.source_table,
+      operation: item.operation,
+      record_uuid: item.record_uuid,
+      payload: JSON.parse(item.payload),
+    }));
+
+    let results: SyncPushResponse["results"];
+    try {
+      const response = await apiClient.post<ResponseApi<SyncPushResponse>>(
+        "/api/integration/sync/push/",
+        { operations },
+      );
+      results = response.data?.data?.results ?? [];
+    } catch {
+      console.error("Error sincronizando cambios");
+      return;
+    }
+
+    const batch: string[] = [];
+
+    for (let i = 0; i < results.length; i++) {
+      const result = results[i];
+      const item = pending[i];
+      if (!item || item.id === undefined) continue;
+
+      const payload = JSON.parse(item.payload) as Record<string, unknown>;
+      const sentVersion = Number(payload.sync_version) || 0;
+      const serverVersion = Number(result.server_version) || 0;
+
+      if (result.status === "SYNCED") {
+        if (serverVersion > 0 && serverVersion < sentVersion) {
+          continue;
+        }
+        markQueueAndRecordSynced(batch, item, result.record_uuid);
+      } else if (result.status === "DEDUP") {
+        if (serverVersion >= sentVersion) {
+          markQueueAndRecordSynced(batch, item, result.record_uuid);
+        }
+      } else if (result.status === "QUEUED") {
+        batch.push(
+          `UPDATE sync_queue SET attempts = attempts + 1 WHERE id = ${sq(item.id)};`,
+        );
+      } else {
+        batch.push(
+          `UPDATE sync_queue SET status = 'error', last_error = ${sq(result.message || result.error || "Sync rechazado")}, attempts = attempts + 1 WHERE id = ${sq(item.id)};`,
+        );
+      }
+    }
+
+    if (batch.length > 0) {
+      const db = getDb();
+      try {
+        await db.execAsync(batch.join("\n"));
+      } catch {
+        console.error("Error ejecutando batch de sincronización");
+      }
+    }
+  },
+
+  async pullReplicateChanges(since: string): Promise<void> {
+    const periodId = useSessionStore.getState().currentPeriod?.id;
+    await conductReplicateService.pullChanges(since, periodId);
+    await gradingReplicateService.pullChanges(since);
+  },
+
+  async pullChanges(sourceTable?: string): Promise<void> {
+    if (!lastPullTimestamp) {
+      lastPullTimestamp = await loadLastPullTimestamp();
+    }
+
+    if (!lastPullTimestamp) {
+      await saveLastPullTimestamp(new Date().toISOString());
+      return;
+    }
+
+    try {
+      await this.pullReplicateChanges(lastPullTimestamp);
+    } catch {
+      console.error("Error sincronizando cambios replicados");
+    }
+
+    const params = new URLSearchParams();
+    params.append("since", lastPullTimestamp);
+    if (sourceTable) {
+      params.append("source_table", sourceTable);
+    }
+
+    try {
+      const response = await apiClient.get<ResponseApi<SyncPullResponse>>(
+        `/api/integration/sync/pull/?${params.toString()}`,
+      );
+
+      const results = response.data?.data?.results ?? [];
+      if (results.length === 0) {
+        await saveLastPullTimestamp(new Date().toISOString());
+        return;
+      }
+
+      const statements: string[] = [];
+      const capture = captureDb(statements);
+
+      for (const item of results) {
+        if (!sourceTable && REPLICATE_PULL_SOURCES.has(item.source_table)) {
+          continue;
+        }
+
+        const handler = getHandler(item.source_table);
+        if (!handler) continue;
+
+        if (item.operation === "DELETE") {
+          const skip = await shouldSkipPullUpsert(
+            handler.dbTable,
+            item.record_uuid,
+            item.payload ?? {},
+          );
+          if (skip) continue;
+
+          statements.push(
+            `DELETE FROM ${handler.dbTable} WHERE uuid = ${sq(item.record_uuid)};`,
+          );
+        } else {
+          const skip = await shouldSkipPullUpsert(
+            handler.dbTable,
+            item.record_uuid,
+            item.payload ?? {},
+          );
+          if (skip) continue;
+
+          await handler.handleUpsert(
+            capture,
+            item.record_uuid,
+            item.payload ?? {},
+          );
+        }
+      }
+
+      if (statements.length > 0) {
+        const db = getDb();
+        await db.execAsync(statements.join("\n"));
+      }
+
+      await saveLastPullTimestamp(new Date().toISOString());
+    } catch {
+      console.error("Error sincronizando cambios");
+    }
+  },
+
+  async cleanupStaleLocalData(): Promise<void> {
+    const db = getDb();
+    const staleItems = await queueService.getStalePending(3);
+    if (staleItems.length === 0) return;
+
+    const batch: string[] = [];
+    for (const item of staleItems) {
+      const handler = getHandler(item.source_table);
+      const dbTable = handler?.dbTable;
+      if (!dbTable) continue;
+
+      batch.push(
+        `DELETE FROM ${dbTable} WHERE sync_status = 'pending' AND uuid = ${sq(item.record_uuid)};`,
+      );
+      batch.push(`DELETE FROM sync_queue WHERE id = ${sq(item.id)};`);
+    }
+
+    if (batch.length > 0) {
+      try {
+        await db.execAsync(batch.join("\n"));
+      } catch {
+        console.error("Error ejecutando batch de limpieza de datos obsoletos");
+      }
+    }
+  },
+
+  async fullSync(): Promise<void> {
+    if (isSyncing) return;
+    isSyncing = true;
+    try {
+      await attendanceReplicateService.pushDirtyDocuments();
+      await conductReplicateService.pushDirtyDocuments();
+      await gradingReplicateService.pushDirtyDocuments();
+      await this.pushChanges();
+
+      for (let attempt = 0; attempt < PUSH_RETRY_ATTEMPTS; attempt++) {
+        const pending = await queueService.countPending();
+        if (pending === 0) break;
+        await sleep(PUSH_RETRY_DELAY_MS);
+        await this.pushChanges();
+      }
+
+      await this.pullChanges();
+    } finally {
+      isSyncing = false;
+    }
+  },
+};

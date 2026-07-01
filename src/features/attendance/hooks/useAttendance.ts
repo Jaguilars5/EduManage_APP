@@ -1,0 +1,224 @@
+import { useCallback } from "react";
+import { useAttendanceStore } from "../store/attendance.store";
+import { attendanceService } from "../services/attendance.service";
+import { useNetworkStore } from "../../../shared/services/network.service";
+import { useAuthStore } from "../../auth/store/auth.store";
+import { useSessionStore } from "../../../shared/store/session.store";
+import { getDb } from "../../../shared/database/database";
+
+const syncWithSession = (tss: { id: number }[]) => {
+  const session = useSessionStore.getState();
+  const store = useAttendanceStore.getState();
+
+  const subject = session.selectedSubject;
+  if (subject) {
+    const matched = tss.find((t) => t.id === subject.id);
+    store.setSelectedTss((matched as any) ?? subject);
+  }
+  if (session.currentPeriod) {
+    store.setSelectedPeriod(session.currentPeriod);
+  }
+};
+
+export const useAttendance = () => {
+  const store = useAttendanceStore();
+  const isConnected = useNetworkStore((s) => s.isConnected);
+  const user = useAuthStore((s) => s.user);
+
+  const loadOptions = useCallback(async () => {
+    if (!user) return;
+    store.setLoading(true);
+
+    try {
+      if (isConnected) {
+        const [tss, periods, statuses, types] = await Promise.all([
+          attendanceService.fetchTssOptions(user.id),
+          attendanceService.fetchAcademicPeriods(),
+          attendanceService.fetchAttendanceStatuses(),
+          attendanceService.fetchAbsenceTypes(),
+        ]);
+
+        store.setTssOptions(tss);
+        store.setAcademicPeriods(periods);
+        store.setAttendanceStatuses(statuses);
+        store.setAbsenceTypes(types);
+
+        const today = new Date().toISOString().split("T")[0];
+        const currentPeriod = periods.find(
+          (p) => p.start_date <= today && p.end_date >= today,
+        );
+        if (currentPeriod) {
+          store.setSelectedPeriod(currentPeriod);
+        }
+
+        syncWithSession(tss);
+      } else {
+        await loadOptionsFromCache();
+        syncWithSession(useAttendanceStore.getState().tssOptions);
+      }
+    } finally {
+      store.setLoading(false);
+    }
+  }, [user, isConnected]);
+
+  const loadSchedules = useCallback(
+    async (tssId: number) => {
+      store.setLoadingSchedules(true);
+      try {
+        const schedules = await attendanceService.fetchClassSchedules(
+          tssId,
+          isConnected,
+        );
+        store.setClassSchedules(schedules);
+      } catch {
+        store.setClassSchedules([]);
+      } finally {
+        store.setLoadingSchedules(false);
+      }
+    },
+    [isConnected],
+  );
+
+  const loadSession = useCallback(
+    async (
+      tssId: number,
+      date: string,
+      periodId: number,
+      classScheduleId: number,
+    ) => {
+      store.setLoading(true);
+      try {
+        const tss = store.tssOptions.find((t) => t.id === tssId);
+        const sectionId = tss?.subject_offering_section;
+        if (!sectionId) return;
+
+        const students = await attendanceService.fetchAttendanceSession(
+          tssId,
+          periodId,
+          date,
+          classScheduleId,
+          sectionId,
+          isConnected,
+        );
+        store.setSessionStudents(students);
+      } finally {
+        store.setLoading(false);
+      }
+    },
+    [isConnected, store.tssOptions],
+  );
+
+  const save = useCallback(
+    async (date: string, classScheduleId?: number) => {
+      const tss = store.selectedTss;
+      const period = store.selectedPeriod;
+      if (!tss || !period) return;
+
+      store.setSaving(true);
+      try {
+        await attendanceService.saveAttendance(
+          store.sessionStudents,
+          tss.id,
+          period.id,
+          date,
+          isConnected,
+          classScheduleId,
+        );
+      } finally {
+        store.setSaving(false);
+      }
+    },
+    [
+      store.selectedTss,
+      store.selectedPeriod,
+      store.sessionStudents,
+      isConnected,
+    ],
+  );
+
+  return { ...store, loadOptions, loadSchedules, loadSession, save };
+};
+
+async function loadOptionsFromCache(): Promise<void> {
+  const db = getDb();
+
+  const tss = await db.getAllAsync<{
+    id: number;
+    subject_offering_name: string;
+    subject_offering_section: number;
+    subject_offering_section_name: string;
+    user_id: number;
+    subject_offering_id: number;
+    is_active: number;
+  }>("SELECT * FROM teacher_subject_sections");
+
+  const periods = await db.getAllAsync<{
+    id: number;
+    code: string;
+    name: string;
+    start_date: string;
+    end_date: string;
+    year_weight: number;
+    is_active: number;
+  }>("SELECT * FROM academic_periods");
+
+  const statuses = await db.getAllAsync<{
+    id: number;
+    code: string;
+    name: string;
+  }>("SELECT * FROM attendance_statuses");
+
+  const types = await db.getAllAsync<{
+    id: number;
+    code: string;
+    name: string;
+  }>("SELECT * FROM absence_types");
+
+  const store = useAttendanceStore.getState();
+  store.setTssOptions(
+    tss.map((t) => ({
+      id: t.id,
+      user: t.user_id,
+      subject_offering: t.subject_offering_id,
+      user_name: "",
+      subject_offering_name: t.subject_offering_name,
+      subject_offering_section: t.subject_offering_section,
+      subject_offering_section_name: t.subject_offering_section_name,
+      is_active: !!t.is_active,
+    })),
+  );
+  const mappedPeriods = periods.map((p) => ({
+    id: p.id,
+    code: p.code,
+    name: p.name,
+    start_date: p.start_date,
+    end_date: p.end_date,
+    year_weight: p.year_weight,
+    is_active: !!p.is_active,
+  }));
+  store.setAcademicPeriods(mappedPeriods);
+
+  const today = new Date().toISOString().split("T")[0];
+  const currentPeriod = mappedPeriods.find(
+    (p) => p.start_date <= today && p.end_date >= today,
+  );
+  if (currentPeriod) {
+    store.setSelectedPeriod(currentPeriod);
+  }
+  store.setAttendanceStatuses(
+    statuses.map((s) => ({
+      id: s.id,
+      code: s.code,
+      name: s.name,
+      is_active: true,
+    })),
+  );
+  store.setAbsenceTypes(
+    types.map((t) => ({
+      id: t.id,
+      code: t.code,
+      name: t.name,
+      is_active: true,
+    })),
+  );
+}
