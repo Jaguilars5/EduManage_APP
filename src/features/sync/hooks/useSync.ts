@@ -1,4 +1,4 @@
-import { useEffect, useCallback } from "react";
+import { useEffect, useCallback, useRef } from "react";
 import { useNetworkStore } from "../../../shared/services/network.service";
 import { syncService } from "../services/sync.service";
 import { queueService } from "../services/queue.service";
@@ -7,24 +7,33 @@ import { conductReplicateService } from "../../behavior/services/conductReplicat
 import { gradingReplicateService } from "../../grading/services/gradingReplicate.service";
 import { useState } from "react";
 
+const SYNC_RETRY_INTERVAL_MS = 60_000;
+const MIN_SYNC_GAP_MS = 15_000;
+
 const countAllPending = async (): Promise<number> => {
-  const [queueCount, dirtyAttendance, dirtyConduct, dirtyGrading] =
-    await Promise.all([
-      queueService.countPending(),
-      attendanceReplicateService.countDirty(),
-      conductReplicateService.countDirty(),
-      gradingReplicateService.countDirty(),
-    ]);
+  const queueCount = await queueService.countPending();
+  const dirtyAttendance = await attendanceReplicateService.countDirty();
+  const dirtyConduct = await conductReplicateService.countDirty();
+  const dirtyGrading = await gradingReplicateService.countDirty();
   return queueCount + dirtyAttendance + dirtyConduct + dirtyGrading;
 };
 
 export const useSync = () => {
   const isConnected = useNetworkStore((s) => s.isConnected);
   const [pendingCount, setPendingCount] = useState(0);
+  const lastSyncAtRef = useRef(0);
 
   const refreshPendingCount = useCallback(async () => {
     setPendingCount(await countAllPending());
   }, []);
+
+  const runSyncIfDue = useCallback(async () => {
+    const now = Date.now();
+    if (now - lastSyncAtRef.current < MIN_SYNC_GAP_MS) return;
+    lastSyncAtRef.current = now;
+    await syncService.fullSync();
+    await refreshPendingCount();
+  }, [refreshPendingCount]);
 
   useEffect(() => {
     refreshPendingCount();
@@ -35,18 +44,17 @@ export const useSync = () => {
   useEffect(() => {
     if (!isConnected) return;
 
-    syncService.fullSync().then(() => refreshPendingCount());
+    runSyncIfDue();
 
     const retryInterval = setInterval(async () => {
       const count = await countAllPending();
       if (count > 0) {
-        await syncService.fullSync();
-        refreshPendingCount();
+        await runSyncIfDue();
       }
-    }, 10000);
+    }, SYNC_RETRY_INTERVAL_MS);
 
     return () => clearInterval(retryInterval);
-  }, [isConnected, refreshPendingCount]);
+  }, [isConnected, runSyncIfDue]);
 
   return { isConnected, pendingCount, refreshPendingCount };
 };

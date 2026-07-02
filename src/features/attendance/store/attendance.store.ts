@@ -7,6 +7,8 @@ import {
   AttendanceSessionStudent,
   ClassSchedule,
 } from "../../../shared/types/attendance.types";
+import type { ScheduleWindowContext } from "../utils/scheduleWindow";
+import { canEditAttendanceStatus } from "../utils/scheduleWindow";
 
 interface AttendanceState {
   tssOptions: TeacherSubjectSection[];
@@ -17,6 +19,8 @@ interface AttendanceState {
   absenceTypes: AbsenceType[];
   classSchedules: ClassSchedule[];
   sessionStudents: AttendanceSessionStudent[];
+  scheduleWindow: ScheduleWindowContext | null;
+  sessionError: string | null;
   isLoading: boolean;
   isLoadingSchedules: boolean;
   isSaving: boolean;
@@ -30,10 +34,13 @@ interface AttendanceState {
   setAbsenceTypes: (types: AbsenceType[]) => void;
   setClassSchedules: (schedules: ClassSchedule[]) => void;
   setSessionStudents: (students: AttendanceSessionStudent[]) => void;
+  setScheduleWindow: (window: ScheduleWindowContext | null) => void;
+  setSessionError: (error: string | null) => void;
   updateSessionStudent: (
     enrollmentId: number,
     entry: Partial<AttendanceSessionStudent>,
   ) => void;
+  markAllPresent: (presentStatusId: number) => void;
   setLoading: (loading: boolean) => void;
   setLoadingSchedules: (loading: boolean) => void;
   setSaving: (saving: boolean) => void;
@@ -50,6 +57,8 @@ const initialState = {
   absenceTypes: [],
   classSchedules: [],
   sessionStudents: [],
+  scheduleWindow: null,
+  sessionError: null,
   isLoading: false,
   isLoadingSchedules: false,
   isSaving: false,
@@ -67,12 +76,27 @@ export const useAttendanceStore = create<AttendanceState>((set) => ({
   setAbsenceTypes: (types) => set({ absenceTypes: types }),
   setClassSchedules: (schedules) => set({ classSchedules: schedules }),
   setSessionStudents: (students) =>
-    set({ sessionStudents: students, loaded: true }),
+    set({ sessionStudents: students, loaded: true, sessionError: null }),
+  setScheduleWindow: (window) => set({ scheduleWindow: window }),
+  setSessionError: (error) => set({ sessionError: error }),
   updateSessionStudent: (enrollmentId, entry) =>
     set((state) => ({
       sessionStudents: state.sessionStudents.map((s) =>
         s.enrollmentId === enrollmentId ? { ...s, ...entry } : s,
       ),
+    })),
+  markAllPresent: (presentStatusId) =>
+    set((state) => ({
+      sessionStudents: state.sessionStudents.map((s) => {
+        const { allowed } = canEditAttendanceStatus(s, state.scheduleWindow);
+        if (!allowed) return s;
+        return {
+          ...s,
+          attendanceStatusId: presentStatusId,
+          absenceTypeId: null,
+        };
+      }),
+      sessionError: null,
     })),
   setLoading: (loading) => set({ isLoading: loading }),
   setLoadingSchedules: (loading) => set({ isLoadingSchedules: loading }),

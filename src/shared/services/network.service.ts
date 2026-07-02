@@ -9,13 +9,19 @@ interface NetworkState {
 }
 
 function triggerSyncOnReconnect(prevEffective: boolean, nextEffective: boolean) {
-  if (nextEffective && !prevEffective) {
-    import("../../features/sync/services/sync.service").then(
-      ({ syncService }) => {
-        syncService.fullSync();
-      }
-    );
-  }
+  if (!nextEffective || prevEffective) return;
+
+  import("../database/database")
+    .then(({ isDbReady }) => {
+      if (!isDbReady()) return;
+      return import("../../features/sync/services/sync.service");
+    })
+    .then((mod) => {
+      if (mod) mod.syncService.fullSync();
+    })
+    .catch(() => {
+      // DB aún no lista o sync no disponible.
+    });
 }
 
 export const useNetworkStore = create<NetworkState>((set, get) => {

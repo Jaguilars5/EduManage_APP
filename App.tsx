@@ -1,6 +1,6 @@
 import "./global.css";
 import { useEffect, useState } from "react";
-import { AppState, Platform } from "react-native";
+import { ActivityIndicator, AppState, Platform, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { NavigationBar } from "expo-navigation-bar";
@@ -62,8 +62,16 @@ export default function App() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        {dbReady && <SyncManager />}
-        <RootNavigator />
+        {!dbReady ? (
+          <View className="flex-1 justify-center items-center bg-white">
+            <ActivityIndicator size="large" color="#2563EB" />
+          </View>
+        ) : (
+          <>
+            <SyncManager />
+            <RootNavigator />
+          </>
+        )}
         <Toast />
       </SafeAreaProvider>
     </GestureHandlerRootView>

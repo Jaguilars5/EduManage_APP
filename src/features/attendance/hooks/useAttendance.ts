@@ -5,6 +5,11 @@ import { useNetworkStore } from "../../../shared/services/network.service";
 import { useAuthStore } from "../../auth/store/auth.store";
 import { useSessionStore } from "../../../shared/store/session.store";
 import { getDb } from "../../../shared/database/database";
+import {
+  canEditAttendanceStatus,
+  getScheduleWindowLockReason,
+  isAttendanceStatusChanging,
+} from "../utils/scheduleWindow";
 
 const syncWithSession = (tss: { id: number }[]) => {
   const session = useSessionStore.getState();
@@ -87,10 +92,22 @@ export const useAttendance = () => {
       classScheduleId: number,
     ) => {
       store.setLoading(true);
+      store.setSessionError(null);
       try {
         const tss = store.tssOptions.find((t) => t.id === tssId);
         const sectionId = tss?.subject_offering_section;
         if (!sectionId) return;
+
+        const schedule = store.classSchedules.find((s) => s.id === classScheduleId);
+        store.setScheduleWindow(
+          schedule
+            ? {
+                startTime: schedule.start_time,
+                endTime: schedule.end_time,
+                attendanceDate: date,
+              }
+            : null,
+        );
 
         const students = await attendanceService.fetchAttendanceSession(
           tssId,
@@ -105,38 +122,139 @@ export const useAttendance = () => {
         store.setLoading(false);
       }
     },
-    [isConnected, store.tssOptions],
+    [isConnected, store.tssOptions, store.classSchedules],
   );
+
+  const updateSessionStudent = useCallback(
+    (
+      enrollmentId: number,
+      entry: Partial<import("../../../shared/types/attendance.types").AttendanceSessionStudent>,
+    ) => {
+      const state = useAttendanceStore.getState();
+      const student = state.sessionStudents.find(
+        (s) => s.enrollmentId === enrollmentId,
+      );
+      if (!student) return;
+
+      const affectsStatus =
+        ("attendanceStatusId" in entry &&
+          entry.attendanceStatusId !== student.attendanceStatusId) ||
+        ("absenceTypeId" in entry &&
+          entry.absenceTypeId !== student.absenceTypeId);
+
+      if (affectsStatus) {
+        const nextEntry = { ...student, ...entry };
+        const { allowed, reason } = canEditAttendanceStatus(
+          nextEntry,
+          state.scheduleWindow,
+        );
+        if (!allowed) {
+          state.setSessionError(
+            reason ?? "No puede modificar la asistencia fuera de horario.",
+          );
+          return;
+        }
+      }
+
+      state.setSessionError(null);
+      state.updateSessionStudent(enrollmentId, entry);
+    },
+    [],
+  );
+
+  const markAllPresent = useCallback(() => {
+    const state = useAttendanceStore.getState();
+    const presentStatus = state.attendanceStatuses.find(
+      (s) => s.code === "PRESENTE",
+    );
+    if (!presentStatus) {
+      state.setSessionError("No se encontró el estado Presente.");
+      return;
+    }
+
+    if (getScheduleWindowLockReason(state.scheduleWindow) !== null) {
+      return;
+    }
+
+    const editableCount = state.sessionStudents.filter((s) =>
+      canEditAttendanceStatus(s, state.scheduleWindow).allowed,
+    ).length;
+
+    if (editableCount === 0) {
+      state.setSessionError(
+        "No hay estudiantes que se puedan marcar en este momento.",
+      );
+      return;
+    }
+
+    state.markAllPresent(presentStatus.id);
+  }, []);
 
   const save = useCallback(
     async (date: string, classScheduleId?: number) => {
-      const tss = store.selectedTss;
-      const period = store.selectedPeriod;
+      const state = useAttendanceStore.getState();
+      const tss = state.selectedTss;
+      const period = state.selectedPeriod;
       if (!tss || !period) return;
 
-      store.setSaving(true);
+      const changed = state.sessionStudents.filter((entry) =>
+        isAttendanceStatusChanging(entry),
+      );
+      const blocked = changed.filter(
+        (entry) =>
+          !canEditAttendanceStatus(entry, state.scheduleWindow).allowed,
+      );
+      if (blocked.length > 0) {
+        const { reason } = canEditAttendanceStatus(
+          blocked[0],
+          state.scheduleWindow,
+        );
+        throw new Error(
+          reason ??
+            "No se puede modificar asistencia fuera del horario de clase.",
+        );
+      }
+
+      if (
+        getScheduleWindowLockReason(state.scheduleWindow) === "before_class"
+      ) {
+        throw new Error(
+          "La clase aún no ha comenzado. Espere al horario de clase para registrar asistencia.",
+        );
+      }
+
+      state.setSaving(true);
       try {
         await attendanceService.saveAttendance(
-          store.sessionStudents,
+          state.sessionStudents,
           tss.id,
           period.id,
           date,
           isConnected,
           classScheduleId,
         );
+        if (isConnected && classScheduleId) {
+          // Recargar tras liberar la cola de escrituras del guardado.
+          setTimeout(() => {
+            void loadSession(tss.id, date, period.id, classScheduleId);
+          }, 100);
+        }
       } finally {
-        store.setSaving(false);
+        state.setSaving(false);
       }
     },
-    [
-      store.selectedTss,
-      store.selectedPeriod,
-      store.sessionStudents,
-      isConnected,
-    ],
+    [isConnected, loadSession],
   );
 
-  return { ...store, loadOptions, loadSchedules, loadSession, save };
+  return {
+    ...store,
+    loadOptions,
+    loadSchedules,
+    loadSession,
+    save,
+    updateSessionStudent,
+    markAllPresent,
+  };
 };
 
 async function loadOptionsFromCache(): Promise<void> {

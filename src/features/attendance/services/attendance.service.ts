@@ -18,13 +18,17 @@ function mapSessionStudent(
   row: AttendanceSessionResponse["students"][number],
 ): AttendanceSessionStudent {
   const att = row.attendance;
+  const statusId = att?.attendance_status ?? null;
+  const absenceId = att?.absence_type ?? null;
   return {
     enrollmentId: row.enrollment_id,
     studentName: row.student_name,
     attendanceId: att?.id ?? undefined,
     attendanceUuid: att?.uuid ?? undefined,
-    attendanceStatusId: att?.attendance_status ?? null,
-    absenceTypeId: att?.absence_type ?? null,
+    attendanceStatusId: statusId,
+    originalAttendanceStatusId: statusId,
+    absenceTypeId: absenceId,
+    originalAbsenceTypeId: absenceId,
     observation: att?.observation ?? "",
     syncVersion: att?.sync_version ?? 1,
   };
@@ -355,18 +359,22 @@ export const attendanceService = {
       sectionId,
     );
 
-    const students = rows.map((r) =>
-      ensureAttendanceUuid({
+    const students = rows.map((r) => {
+      const statusId = r.attendance_status_id;
+      const absenceId = r.absence_type_id;
+      return ensureAttendanceUuid({
         enrollmentId: r.enrollment_id,
         studentName: r.student_name,
         attendanceId: r.id ?? undefined,
         attendanceUuid: r.uuid ?? undefined,
-        attendanceStatusId: r.attendance_status_id,
-        absenceTypeId: r.absence_type_id,
+        attendanceStatusId: statusId,
+        originalAttendanceStatusId: statusId,
+        absenceTypeId: absenceId,
+        originalAbsenceTypeId: absenceId,
         observation: r.observation,
         syncVersion: r.sync_version,
-      }),
-    );
+      });
+    });
 
     return this.applyLocalPendingOverrides(
       students,
@@ -481,9 +489,17 @@ export const attendanceService = {
     const db = getDb();
     const changedRecords = records.filter((r) => r.attendanceStatusId !== null);
 
+    const savedUuids: string[] = [];
+
     for (const record of changedRecords) {
       const uuid = record.attendanceUuid ?? generateUUID();
-      const baseRev = record.syncVersion;
+      savedUuids.push(uuid);
+
+      const existing = await db.getFirstAsync<{ sync_version: number }>(
+        "SELECT sync_version FROM attendance WHERE uuid = ?",
+        uuid,
+      );
+      const baseRev = existing?.sync_version ?? record.syncVersion;
 
       await db.runAsync(
         `INSERT OR REPLACE INTO attendance 
@@ -506,7 +522,12 @@ export const attendanceService = {
     }
 
     if (isOnline) {
-      await attendanceReplicateService.pushDirtyDocuments();
+      await attendanceReplicateService.pushDirtyDocuments({
+        uuids: savedUuids,
+        requireApplied: true,
+      });
     }
+
+    return savedUuids;
   },
 };

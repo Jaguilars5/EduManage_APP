@@ -1,4 +1,4 @@
-import { useEffect, useCallback } from "react";
+import { useEffect, useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -7,12 +7,16 @@ import {
   ActivityIndicator,
   Alert,
 } from "react-native";
-import { ArrowLeft, Save, Wifi, WifiOff } from "lucide-react-native";
+import { ArrowLeft, Save, Wifi, WifiOff, Info, CheckCheck } from "lucide-react-native";
 import { useAttendance } from "../hooks/useAttendance";
 import { useAttendanceStore } from "../store/attendance.store";
 import { useNetworkStore } from "../../../shared/services/network.service";
 import { useSync } from "../../sync/hooks/useSync";
 import StudentAttendanceRow from "../components/StudentAttendanceRow";
+import {
+  getScheduleWindowLockReason,
+  getScheduleWindowMessage,
+} from "../utils/scheduleWindow";
 
 interface Props {
   tssId: number;
@@ -31,6 +35,8 @@ export default function TakeAttendanceScreen({
 }: Props) {
   const {
     sessionStudents,
+    scheduleWindow,
+    sessionError,
     isLoading,
     isSaving,
     attendanceStatuses,
@@ -38,10 +44,23 @@ export default function TakeAttendanceScreen({
     loadSession,
     save,
     updateSessionStudent,
+    markAllPresent,
   } = useAttendance();
 
   const isConnected = useNetworkStore((s) => s.isConnected);
   const { refreshPendingCount } = useSync();
+
+  const scheduleMessage = useMemo(
+    () => getScheduleWindowMessage(scheduleWindow, sessionStudents),
+    [scheduleWindow, sessionStudents],
+  );
+
+  const scheduleLockReason = getScheduleWindowLockReason(scheduleWindow);
+
+  const canSave = scheduleLockReason !== "before_class";
+
+  const showMarkAllPresent =
+    scheduleLockReason === null && sessionStudents.length > 0;
 
   useEffect(() => {
     loadSession(tssId, date, periodId, classScheduleId);
@@ -104,6 +123,33 @@ export default function TakeAttendanceScreen({
           {sessionStudents.filter((s) => s.attendanceStatusId !== null).length}{" "}
           de {sessionStudents.length} marcados
         </Text>
+        {scheduleMessage ? (
+          <View className="flex-row items-start mt-2 bg-slate-50 rounded-lg px-3 py-2">
+            <Info size={14} color="#64748B" />
+            <Text className="ml-2 text-xs text-slate-600 flex-1">
+              {scheduleMessage}
+            </Text>
+          </View>
+        ) : null}
+        {sessionError ? (
+          <View className="flex-row items-start mt-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            <Info size={14} color="#B45309" />
+            <Text className="ml-2 text-xs text-amber-700 flex-1">
+              {sessionError}
+            </Text>
+          </View>
+        ) : null}
+        {showMarkAllPresent ? (
+          <TouchableOpacity
+            className="mt-3 flex-row items-center justify-center rounded-lg py-2 border border-green-300 bg-green-50"
+            onPress={markAllPresent}
+          >
+            <CheckCheck size={16} color="#16A34A" />
+            <Text className="text-sm font-medium text-green-700 ml-2">
+              Marcar todos como presentes
+            </Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       <FlatList
@@ -113,6 +159,7 @@ export default function TakeAttendanceScreen({
         renderItem={({ item }) => (
           <StudentAttendanceRow
             entry={item}
+            scheduleWindow={scheduleWindow}
             statuses={attendanceStatuses}
             absenceTypes={absenceTypes}
             onStatusChange={(statusId) =>
@@ -134,9 +181,11 @@ export default function TakeAttendanceScreen({
 
       <View className="px-4 py-3 bg-white border-t border-gray-200">
         <TouchableOpacity
-          className="bg-blue-600 rounded-xl py-4 items-center flex-row justify-center"
+          className={`rounded-xl py-4 items-center flex-row justify-center ${
+            canSave && !isSaving ? "bg-blue-600" : "bg-gray-300"
+          }`}
           onPress={handleSave}
-          disabled={isSaving}
+          disabled={!canSave || isSaving}
         >
           {isSaving ? (
             <ActivityIndicator color="white" />

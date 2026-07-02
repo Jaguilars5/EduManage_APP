@@ -22,6 +22,13 @@ type ReplicatePushResult = {
   };
 };
 
+type PushDirtyResult = {
+  applied: number;
+  rejected: { uuid: string; message: string }[];
+  conflicts: { uuid: string; message: string }[];
+  pendingUuids: string[];
+};
+
 type ReplicatePushResponse = {
   results: ReplicatePushResult[];
   applied: number;
@@ -43,19 +50,31 @@ type DirtyAttendanceRow = {
 };
 
 export const attendanceReplicateService = {
-  async pushDirtyDocuments(): Promise<number> {
+  async pushDirtyDocuments(options?: {
+    uuids?: string[];
+    requireApplied?: boolean;
+  }): Promise<PushDirtyResult> {
     const db = getDb();
+    const uuidFilter =
+      options?.uuids && options.uuids.length > 0
+        ? ` AND uuid IN (${options.uuids.map(() => "?").join(",")})`
+        : "";
+    const uuidParams = options?.uuids ?? [];
+
     const rows = await db.getAllAsync<DirtyAttendanceRow>(
       `SELECT uuid, id, enrollment_id, teacher_subject_section_id, academic_period_id,
               attendance_status_id, absence_type_id, attendance_date,
               COALESCE(observation, '') as observation, sync_version, class_schedule_id
        FROM attendance
-       WHERE sync_status = 'pending'
+       WHERE sync_status = 'pending'${uuidFilter}
        ORDER BY updated_at ASC
        LIMIT 50`,
+      ...uuidParams,
     );
 
-    if (rows.length === 0) return 0;
+    if (rows.length === 0) {
+      return { applied: 0, rejected: [], conflicts: [], pendingUuids: [] };
+    }
 
     const documents = rows.map((row) => ({
       uuid: row.uuid,
@@ -79,11 +98,62 @@ export const attendanceReplicateService = {
       );
       results = response.data?.data?.results ?? [];
     } catch {
-      return 0;
+      if (options?.requireApplied) {
+        throw new Error("No se pudo conectar con el servidor para sincronizar.");
+      }
+      return {
+        applied: 0,
+        rejected: [],
+        conflicts: [],
+        pendingUuids: rows.map((r) => r.uuid),
+      };
     }
 
     let applied = 0;
+    const rejected: { uuid: string; message: string }[] = [];
+    const conflicts: { uuid: string; message: string }[] = [];
+
     for (const result of results) {
+      if (result.status === "REJECTED") {
+        rejected.push({
+          uuid: result.uuid,
+          message: result.message ?? "Rechazado por el servidor",
+        });
+        continue;
+      }
+
+      if (result.status === "CONFLICT") {
+        if (result.document) {
+          const doc = result.document;
+          await db.runAsync(
+            `UPDATE attendance SET
+              id = ?, enrollment_id = ?, teacher_subject_section_id = ?,
+              academic_period_id = ?, attendance_status_id = ?, absence_type_id = ?,
+              attendance_date = ?, observation = ?, class_schedule_id = ?,
+              sync_version = ?, sync_status = 'synced', updated_at = datetime('now')
+             WHERE uuid = ?`,
+            doc.id,
+            doc.enrollment,
+            doc.teacher_subject_section,
+            doc.academic_period,
+            doc.attendance_status,
+            doc.absence_type,
+            doc.attendance_date,
+            doc.observation ?? "",
+            doc.class_schedule,
+            doc.sync_version,
+            result.uuid,
+          );
+        }
+        conflicts.push({
+          uuid: result.uuid,
+          message:
+            result.message ??
+            "Conflicto de versión. Recargue la lista e intente de nuevo.",
+        });
+        continue;
+      }
+
       if (result.status === "APPLIED" && result.document) {
         applied += 1;
         const doc = result.document;
@@ -106,31 +176,40 @@ export const attendanceReplicateService = {
           doc.sync_version,
           result.uuid,
         );
-      } else if (result.status === "CONFLICT" && result.document) {
-        const doc = result.document;
+      } else if (result.status === "APPLIED") {
+        applied += 1;
         await db.runAsync(
-          `UPDATE attendance SET
-            id = ?, enrollment_id = ?, teacher_subject_section_id = ?,
-            academic_period_id = ?, attendance_status_id = ?, absence_type_id = ?,
-            attendance_date = ?, observation = ?, class_schedule_id = ?,
-            sync_version = ?, sync_status = 'synced', updated_at = datetime('now')
+          `UPDATE attendance SET sync_status = 'synced', updated_at = datetime('now')
            WHERE uuid = ?`,
-          doc.id,
-          doc.enrollment,
-          doc.teacher_subject_section,
-          doc.academic_period,
-          doc.attendance_status,
-          doc.absence_type,
-          doc.attendance_date,
-          doc.observation ?? "",
-          doc.class_schedule,
-          doc.sync_version,
           result.uuid,
         );
       }
     }
 
-    return applied;
+    const pendingRows = await db.getAllAsync<{ uuid: string }>(
+      `SELECT uuid FROM attendance WHERE sync_status = 'pending'${uuidFilter}`,
+      ...uuidParams,
+    );
+    const pendingUuids = pendingRows.map((r) => r.uuid);
+
+    if (options?.requireApplied) {
+      if (rejected.length > 0) {
+        throw new Error(rejected[0].message);
+      }
+      if (conflicts.length > 0) {
+        throw new Error(conflicts[0].message);
+      }
+      if (rows.length > 0 && applied === 0) {
+        throw new Error("El servidor no aplicó los cambios de asistencia.");
+      }
+      if (pendingUuids.length > 0) {
+        throw new Error(
+          "Quedaron registros de asistencia sin sincronizar con el servidor.",
+        );
+      }
+    }
+
+    return { applied, rejected, conflicts, pendingUuids };
   },
 
   async countDirty(): Promise<number> {

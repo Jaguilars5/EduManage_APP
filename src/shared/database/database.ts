@@ -3,6 +3,9 @@ import { MIGRATIONS } from "./migrations";
 
 const isNative = Platform.OS === "ios" || Platform.OS === "android";
 
+const LOCKED_ERROR_RE =
+  /database is locked|SQLITE_BUSY|SQLITE_LOCKED|finalizeAsync/i;
+
 export interface AppDatabase {
   execAsync(source: string): Promise<void>;
   runAsync(
@@ -13,7 +16,24 @@ export interface AppDatabase {
   getAllAsync<T>(source: string, ...params: any[]): Promise<T[]>;
 }
 
+type NativeSqliteDb = {
+  execAsync(source: string): Promise<void>;
+  runAsync(
+    source: string,
+    ...params: any[]
+  ): Promise<{ lastInsertRowId: number; changes: number }>;
+  getFirstAsync<T>(source: string, ...params: any[]): Promise<T | null>;
+  getAllAsync<T>(source: string, ...params: any[]): Promise<T[]>;
+  closeAsync?: () => Promise<void>;
+};
+
 let db: AppDatabase | null = null;
+let nativeDb: NativeSqliteDb | null = null;
+let initPromise: Promise<void> | null = null;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function createMockDb(): AppDatabase {
   return {
@@ -24,11 +44,28 @@ function createMockDb(): AppDatabase {
   } as AppDatabase;
 }
 
-const createSerializedDb = (real: AppDatabase): AppDatabase => {
+async function runWithRetry<T>(
+  op: () => Promise<T>,
+  attempt = 0,
+  maxAttempts = 8,
+): Promise<T> {
+  try {
+    return await op();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (attempt < maxAttempts && LOCKED_ERROR_RE.test(message)) {
+      await sleep(80 * (attempt + 1));
+      return runWithRetry(op, attempt + 1, maxAttempts);
+    }
+    throw error;
+  }
+}
+
+const createSerializedDb = (real: NativeSqliteDb): AppDatabase => {
   let chain: Promise<unknown> = Promise.resolve();
 
   function enqueue<T>(op: () => Promise<T>): Promise<T> {
-    const result = chain.then(op, op);
+    const result = chain.then(() => runWithRetry(op));
     chain = result.then(
       () => undefined,
       () => undefined,
@@ -47,17 +84,66 @@ const createSerializedDb = (real: AppDatabase): AppDatabase => {
   };
 };
 
-export const initDatabase = async (): Promise<void> => {
-  if (!isNative) {
-    db = createMockDb();
-    return;
+async function closeNativeDatabase(): Promise<void> {
+  if (!nativeDb?.closeAsync) return;
+  try {
+    await nativeDb.closeAsync();
+  } catch {
+    // Ignorar errores al cerrar conexión previa (p. ej. hot reload).
+  } finally {
+    nativeDb = null;
   }
+}
+
+async function openNativeDatabase(): Promise<NativeSqliteDb> {
+  await closeNativeDatabase();
   const SQLite = require("expo-sqlite");
-  const realDb = await SQLite.openDatabaseAsync("docente.db", {
-    useNewConnection: true,
-  });
-  db = createSerializedDb(realDb);
-  await runMigrations();
+  const realDb = await runWithRetry(
+    () => SQLite.openDatabaseAsync("docente.db"),
+    0,
+    12,
+  );
+  nativeDb = realDb;
+  return realDb;
+}
+
+async function configureDatabase(realDb: NativeSqliteDb): Promise<void> {
+  await runWithRetry(() => realDb.execAsync("PRAGMA busy_timeout = 10000"), 0, 12);
+  await runWithRetry(() => realDb.execAsync("PRAGMA journal_mode = WAL"), 0, 12);
+  await runWithRetry(
+    () => realDb.execAsync("PRAGMA synchronous = NORMAL"),
+    0,
+    12,
+  );
+}
+
+export function isDbReady(): boolean {
+  return db !== null;
+}
+
+export const initDatabase = async (): Promise<void> => {
+  if (db) return;
+
+  if (!initPromise) {
+    initPromise = (async () => {
+      if (!isNative) {
+        db = createMockDb();
+        return;
+      }
+
+      const realDb = await openNativeDatabase();
+      await configureDatabase(realDb);
+      db = createSerializedDb(realDb);
+      await runMigrations();
+    })().catch(async (error) => {
+      initPromise = null;
+      db = null;
+      await closeNativeDatabase();
+      throw error;
+    });
+  }
+
+  return initPromise;
 };
 
 export function getDb(): AppDatabase {

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   View,
   Text,
@@ -6,20 +6,13 @@ import {
   TouchableOpacity,
   ActivityIndicator,
 } from "react-native";
-import { Fingerprint, LogIn } from "lucide-react-native";
+import { LogIn } from "lucide-react-native";
 import { useAuth } from "../hooks/useAuth";
 
 export default function LoginScreen() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  // const [showBiometric, setShowBiometric] = useState(false);
   const { login, isLoading, error } = useAuth();
-
-  // useEffect(() => {
-  //   tryBiometricLogin().then((success) => {
-  //     if (!success) setShowBiometric(true);
-  //   });
-  // }, []);
 
   async function handleLogin() {
     if (!username || !password) return;
@@ -86,18 +79,6 @@ export default function LoginScreen() {
             </>
           )}
         </TouchableOpacity>
-        {/* 
-        {showBiometric && (
-          <TouchableOpacity
-            className="border border-gray-300 rounded-lg py-3 items-center flex-row justify-center"
-            onPress={tryBiometricLogin}
-          >
-            <Fingerprint size={20} color="#4B5563" />
-            <Text className="text-gray-700 font-semibold ml-2">
-              Acceso con huella
-            </Text>
-          </TouchableOpacity>
-        )} */}
       </View>
     </View>
   );

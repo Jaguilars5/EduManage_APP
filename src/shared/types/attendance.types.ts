@@ -77,7 +77,9 @@ export interface AttendanceSessionStudent {
   attendanceId?: number;
   attendanceUuid?: string;
   attendanceStatusId: number | null;
+  originalAttendanceStatusId: number | null;
   absenceTypeId: number | null;
+  originalAbsenceTypeId: number | null;
   observation: string;
   syncVersion: number;
 }

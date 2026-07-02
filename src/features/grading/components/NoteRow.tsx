@@ -31,7 +31,8 @@ export default function NoteRow({
             Nota (0-{maxScore})
           </Text>
           <TextInput
-            className="border border-gray-200 rounded-lg px-3 py-2.5 text-sm text-center"
+            className="border border-gray-200 rounded-lg px-3 py-2 text-sm"
+            style={{ textAlign: "center" }}
             placeholder="-"
             keyboardType="decimal-pad"
             value={displayScore}
@@ -48,12 +49,12 @@ export default function NoteRow({
           />
         </View>
 
-        <View className="flex-[2]">
+        <View style={{ flex: 2 }}>
           <Text className="text-xs font-medium text-gray-500 mb-1">
             Observación
           </Text>
           <TextInput
-            className="border border-gray-200 rounded-lg px-3 py-2.5 text-sm"
+            className="border border-gray-200 rounded-lg px-3 py-2 text-sm"
             placeholder="Opcional"
             value={entry.observation}
             onChangeText={onObservationChange}

@@ -1,12 +1,6 @@
 import { useState } from "react";
 import { useAuthStore } from "../store/auth.store";
 import { authService } from "../services/auth.service";
-import {
-  authenticateWithBiometrics,
-  isBiometricsAvailable,
-  saveRefreshTokenWithBiometrics,
-  getRefreshTokenWithBiometrics,
-} from "../../../shared/services/biometric.service";
 import { getTokenManager } from "../../../shared/services/token.service";
 
 export const useAuth = () => {
@@ -14,26 +8,15 @@ export const useAuth = () => {
   const [error, setError] = useState<string | null>(null);
   const { setUser, logout: storeLogout } = useAuthStore();
 
-  async function login(
-    username: string,
-    password: string,
-    enableBiometrics = false,
-  ) {
+  async function login(username: string, password: string) {
     setIsLoading(true);
     setError(null);
     try {
-      const { user, refresh } = await authService.login({
+      const { user } = await authService.login({
         username,
         password,
       });
       setUser(user);
-
-      if (enableBiometrics) {
-        const available = await isBiometricsAvailable();
-        if (available) {
-          await saveRefreshTokenWithBiometrics(refresh);
-        }
-      }
 
       return user;
     } catch (err: unknown) {
@@ -45,31 +28,6 @@ export const useAuth = () => {
       setIsLoading(false);
     }
   }
-
-  // async function tryBiometricLogin() {
-  //   const available = await isBiometricsAvailable();
-  //   if (!available) return false;
-
-  //   const authenticated = await authenticateWithBiometrics();
-  //   if (!authenticated) return false;
-
-  //   const refreshToken = await getRefreshTokenWithBiometrics();
-  //   if (!refreshToken) return false;
-
-  //   setIsLoading(true);
-  //   try {
-  //     const { user } = await authService.refreshSession(refreshToken);
-  //     if (user) {
-  //       setUser(user);
-  //       return true;
-  //     }
-  //     return false;
-  //   } catch {
-  //     return false;
-  //   } finally {
-  //     setIsLoading(false);
-  //   }
-  // }
 
   function logout() {
     getTokenManager().clearTokens();

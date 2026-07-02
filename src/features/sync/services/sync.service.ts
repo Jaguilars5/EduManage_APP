@@ -32,12 +32,22 @@ function captureDb(statements: string[]) {
     runAsync: (sql: string, ...params: unknown[]) => {
       let idx = 0;
       const formatted = sql.replace(/\?/g, () => sq(params[idx++]));
-      statements.push(formatted);
+      statements.push(formatted.endsWith(";") ? formatted : `${formatted};`);
       return Promise.resolve({} as any);
     },
     getFirstAsync: () => Promise.resolve(null),
     getAllAsync: () => Promise.resolve([]),
   };
+}
+
+async function execStatements(statements: string[]): Promise<void> {
+  if (statements.length === 0) return;
+  const db = getDb();
+  for (const sql of statements) {
+    const trimmed = sql.trim();
+    if (!trimmed) continue;
+    await db.execAsync(trimmed.endsWith(";") ? trimmed : `${trimmed};`);
+  }
 }
 
 async function loadLastPullTimestamp(): Promise<string | null> {
@@ -96,6 +106,12 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function syncError(phase: string, error: unknown): void {
+  const detail =
+    error instanceof Error ? error.message : String(error ?? "desconocido");
+  console.warn(`[sync] ${phase}: ${detail}`);
+}
+
 function markQueueAndRecordSynced(
   batch: string[],
   item: { id?: number; source_table: string },
@@ -136,7 +152,8 @@ async function reconcilePendingAttendance(): Promise<void> {
        WHERE a.sync_status = 'pending'
          AND NOT EXISTS (
            SELECT 1 FROM sync_queue q
-           WHERE q.record_uuid = a.uuid AND q.status = 'pending'
+           WHERE q.record_uuid = a.uuid
+             AND q.status IN ('pending', 'processing', 'error')
          )`,
     );
 
@@ -165,7 +182,6 @@ async function reconcilePendingAttendance(): Promise<void> {
 export const syncService = {
   async pushChanges(): Promise<void> {
     await reconcilePendingAttendance();
-    await queueService.resetErrors();
 
     const pending = await queueService.getPending();
     if (pending.length === 0) return;
@@ -184,8 +200,8 @@ export const syncService = {
         { operations },
       );
       results = response.data?.data?.results ?? [];
-    } catch {
-      console.error("Error sincronizando cambios");
+    } catch (error) {
+      syncError("push de cola falló (red o servidor)", error);
       return;
     }
 
@@ -210,9 +226,7 @@ export const syncService = {
           markQueueAndRecordSynced(batch, item, result.record_uuid);
         }
       } else if (result.status === "QUEUED") {
-        batch.push(
-          `UPDATE sync_queue SET attempts = attempts + 1 WHERE id = ${sq(item.id)};`,
-        );
+        markQueueAndRecordSynced(batch, item, result.record_uuid);
       } else {
         batch.push(
           `UPDATE sync_queue SET status = 'error', last_error = ${sq(result.message || result.error || "Sync rechazado")}, attempts = attempts + 1 WHERE id = ${sq(item.id)};`,
@@ -221,11 +235,13 @@ export const syncService = {
     }
 
     if (batch.length > 0) {
-      const db = getDb();
       try {
-        await db.execAsync(batch.join("\n"));
-      } catch {
-        console.error("Error ejecutando batch de sincronización");
+        await execStatements(batch);
+      } catch (error) {
+        syncError(
+          "push aceptado por servidor pero falló guardar estado local (SQLite)",
+          error,
+        );
       }
     }
   },
@@ -248,8 +264,8 @@ export const syncService = {
 
     try {
       await this.pullReplicateChanges(lastPullTimestamp);
-    } catch {
-      console.error("Error sincronizando cambios replicados");
+    } catch (error) {
+      syncError("pull replicado (conducta/notas)", error);
     }
 
     const params = new URLSearchParams();
@@ -308,13 +324,12 @@ export const syncService = {
       }
 
       if (statements.length > 0) {
-        const db = getDb();
-        await db.execAsync(statements.join("\n"));
+        await execStatements(statements);
       }
 
       await saveLastPullTimestamp(new Date().toISOString());
-    } catch {
-      console.error("Error sincronizando cambios");
+    } catch (error) {
+      syncError("pull de cola (descarga del servidor)", error);
     }
   },
 
@@ -337,7 +352,7 @@ export const syncService = {
 
     if (batch.length > 0) {
       try {
-        await db.execAsync(batch.join("\n"));
+        await execStatements(batch);
       } catch {
         console.error("Error ejecutando batch de limpieza de datos obsoletos");
       }

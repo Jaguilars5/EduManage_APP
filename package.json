@@ -14,7 +14,6 @@
     "date-fns": "^4.4.0",
     "expo": "~56.0.12",
     "expo-build-properties": "~56.0.19",
-    "expo-local-authentication": "~56.0.4",
     "expo-navigation-bar": "~56.0.3",
     "expo-secure-store": "~56.0.4",
     "expo-sqlite": "~56.0.5",
@@ -41,10 +40,10 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
-    "web": "expo start --web"
+    "start": "set EXPO_EDITOR=cursor&& expo start",
+    "android": "set EXPO_EDITOR=cursor&& expo start --android",
+    "ios": "set EXPO_EDITOR=cursor&& expo start --ios",
+    "web": "set EXPO_EDITOR=cursor&& expo start --web"
   },
   "private": true
 }

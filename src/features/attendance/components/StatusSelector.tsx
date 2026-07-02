@@ -6,6 +6,7 @@ interface Props {
   selectedAbsenceTypeId: number | null;
   statuses: AttendanceStatus[];
   absenceTypes: AbsenceType[];
+  disabled?: boolean;
   onStatusChange: (statusId: number | null) => void;
   onAbsenceTypeChange: (typeId: number | null) => void;
 }
@@ -22,6 +23,7 @@ export default function StatusSelector({
   selectedAbsenceTypeId,
   statuses,
   absenceTypes,
+  disabled = false,
   onStatusChange,
   onAbsenceTypeChange,
 }: Props) {
@@ -33,12 +35,14 @@ export default function StatusSelector({
         {statuses.map((status) => (
           <TouchableOpacity
             key={status.id}
+            disabled={disabled}
             className={`px-3 py-1.5 rounded-full border ${
               selectedStatusId === status.id
                 ? `${STATUS_COLORS[status.code] ?? "bg-blue-500"} border-transparent`
                 : "border-gray-300 bg-white"
-            }`}
+            } ${disabled ? "opacity-50" : ""}`}
             onPress={() =>
+              !disabled &&
               onStatusChange(selectedStatusId === status.id ? null : status.id)
             }
           >
@@ -58,14 +62,16 @@ export default function StatusSelector({
           {absenceTypes.map((type) => (
             <TouchableOpacity
               key={type.id}
+              disabled={disabled}
               className={`px-3 py-1.5 rounded-full border ${
                 selectedAbsenceTypeId === type.id
                   ? "bg-red-100 border-red-300"
                   : "border-gray-200 bg-gray-50"
-              }`}
+              } ${disabled ? "opacity-50" : ""}`}
               onPress={() =>
+                !disabled &&
                 onAbsenceTypeChange(
-                  selectedAbsenceTypeId === type.id ? null : type.id
+                  selectedAbsenceTypeId === type.id ? null : type.id,
                 )
               }
             >

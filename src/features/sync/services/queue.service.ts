@@ -19,12 +19,13 @@ export const queueService = {
       `${sourceTable}:${recordUuid}:${operation}:${changeVersion}`,
     );
 
-    const existing = await db.getFirstAsync<{ id: number }>(
-      "SELECT id FROM sync_queue WHERE idempotency_key = ? AND status = 'synced'",
+    const existing = await db.getFirstAsync<{ id: number; status: string }>(
+      "SELECT id, status FROM sync_queue WHERE idempotency_key = ?",
       idempotencyKey,
     );
 
-    if (existing) return;
+    if (existing?.status === "synced") return;
+    if (existing?.status === "error") return;
 
     await db.runAsync(
       `INSERT OR REPLACE INTO sync_queue 
