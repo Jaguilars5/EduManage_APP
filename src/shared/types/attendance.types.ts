@@ -69,6 +69,7 @@ export interface AcademicPeriod {
   end_date: string;
   year_weight: number;
   is_active: boolean;
+  grades_locked?: boolean;
 }
 
 export interface AttendanceSessionStudent {

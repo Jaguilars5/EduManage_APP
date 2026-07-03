@@ -188,4 +188,15 @@ export const MIGRATIONS = [
     version: 8,
     statements: [`ALTER TABLE attendance ADD COLUMN class_schedule_id INTEGER`],
   },
+  {
+    version: 9,
+    statements: [
+      `ALTER TABLE academic_periods ADD COLUMN grades_locked INTEGER DEFAULT 0`,
+      `ALTER TABLE evaluative_activities_cache ADD COLUMN period_id INTEGER`,
+      `ALTER TABLE evaluative_activities_cache ADD COLUMN period_name TEXT`,
+      `ALTER TABLE evaluative_activities_cache ADD COLUMN period_start_date TEXT`,
+      `ALTER TABLE evaluative_activities_cache ADD COLUMN period_end_date TEXT`,
+      `ALTER TABLE evaluative_activities_cache ADD COLUMN grades_locked INTEGER DEFAULT 0`,
+    ],
+  },
 ];

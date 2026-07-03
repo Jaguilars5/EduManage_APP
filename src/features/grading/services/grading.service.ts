@@ -2,6 +2,11 @@ import apiClient from "../../../shared/services/api.client";
 import { getDb } from "../../../shared/database/database";
 import { generateUUID } from "../../../shared/utils/crypto";
 import { gradingReplicateService } from "./gradingReplicate.service";
+import {
+  buildGradingContextFromResponse,
+  cacheGradingContext,
+  resolveOfflineGradingContext,
+} from "./grading.resolve-context";
 import type {
   ResponseApi,
   PaginatedData,
@@ -13,6 +18,9 @@ import type {
 import type {
   GradingRosterEntry,
   EvaluativeActivity,
+  TakeByActivityResponseT,
+  RosterWithContextT,
+  GradingContextT,
 } from "../types/grading.types";
 
 interface RawStudentNote {
@@ -27,6 +35,44 @@ interface RawStudentNote {
   teacher_observation: string;
   sync_version: number;
   sync_status: string;
+}
+
+const TAKE_BY_ACTIVITY_URL = "/api/grading/student-notes/take-by-activity/";
+
+function mapNoteToRosterEntry(n: RawStudentNote): GradingRosterEntry {
+  const score = n.numeric_score ? Number(n.numeric_score) : null;
+  const observation = n.teacher_observation ?? "";
+  return {
+    enrollmentId: n.enrollment,
+    studentName: n.enrollment_name,
+    noteId: n.id,
+    noteUuid: n.uuid,
+    numericScore: score,
+    originalNumericScore: score,
+    observation,
+    originalObservation: observation,
+    syncVersion: n.sync_version,
+    isDirty: false,
+  };
+}
+
+function mapTakeByActivityStudent(
+  student: TakeByActivityResponseT["students"][number],
+): GradingRosterEntry {
+  const score = student.note?.numeric_score ?? null;
+  const observation = student.note?.teacher_observation ?? "";
+  return {
+    enrollmentId: student.enrollment_id,
+    studentName: student.student_name,
+    noteId: student.note?.id,
+    noteUuid: student.note?.uuid ?? generateUUID(),
+    numericScore: score,
+    originalNumericScore: score,
+    observation,
+    originalObservation: observation,
+    syncVersion: student.note?.sync_version ?? 0,
+    isDirty: false,
+  };
 }
 
 export const gradingService = {
@@ -69,6 +115,106 @@ export const gradingService = {
     return items;
   },
 
+  async fetchRosterWithContext(
+    activityId: number,
+    tssId: number,
+    activity: EvaluativeActivity,
+    enrollments: Enrollment[],
+    isOnline: boolean,
+  ): Promise<RosterWithContextT> {
+    if (isOnline) {
+      const { data } = await apiClient.get<
+        ResponseApi<TakeByActivityResponseT>
+      >(TAKE_BY_ACTIVITY_URL, {
+        params: {
+          evaluative_activity_id: activityId,
+          teacher_subject_section_id: tssId,
+        },
+      });
+
+      const payload = data.data;
+      if (!payload?.academic_period || !payload.evaluative_activity?.due_date) {
+        throw new Error(
+          "No se pudo determinar el período académico de la actividad.",
+        );
+      }
+
+      const gradingContext = buildGradingContextFromResponse(
+        payload.evaluative_activity,
+        payload.academic_period,
+      );
+
+      await cacheGradingContext(activityId, payload.academic_period);
+
+      const notesByEnrollment = new Map(
+        (payload.students ?? []).map((s) => [s.enrollment_id, s]),
+      );
+
+      const roster: GradingRosterEntry[] = enrollments.map((enr) => {
+        const student = notesByEnrollment.get(enr.id);
+        if (student) {
+          const entry = mapTakeByActivityStudent(student);
+          return { ...entry, studentName: enr.student_name };
+        }
+        return {
+          enrollmentId: enr.id,
+          studentName: enr.student_name,
+          noteUuid: generateUUID(),
+          numericScore: null,
+          originalNumericScore: null,
+          observation: "",
+          originalObservation: "",
+          syncVersion: 0,
+          isDirty: false,
+        };
+      });
+
+      await this.syncNotesToLocal(roster, activityId);
+
+      const maxScore = payload.evaluative_activity.max_score
+        ? Number(payload.evaluative_activity.max_score)
+        : null;
+
+      return { roster, gradingContext, maxScore };
+    }
+
+    const gradingContext = await resolveOfflineGradingContext(activity);
+    const existingNotes = await this.fetchExistingNotes(activityId, false);
+    const roster = this.buildRoster(enrollments, existingNotes);
+    const maxScore = activity.max_score ? Number(activity.max_score) : null;
+
+    return { roster, gradingContext, maxScore };
+  },
+
+  async syncNotesToLocal(
+    roster: GradingRosterEntry[],
+    activityId: number,
+  ): Promise<void> {
+    const db = getDb();
+    for (const record of roster) {
+      if (record.noteId == null) continue;
+      const local = await db.getFirstAsync<{ sync_status: string }>(
+        "SELECT sync_status FROM student_notes WHERE uuid = ?",
+        record.noteUuid,
+      );
+      if (local?.sync_status === "pending") continue;
+
+      await db.runAsync(
+        `INSERT OR REPLACE INTO student_notes
+          (uuid, id, enrollment_id, evaluative_activity_id, numeric_score,
+           teacher_observation, sync_version, sync_status, device_origin, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'synced', 'server', datetime('now'))`,
+        record.noteUuid,
+        record.noteId,
+        record.enrollmentId,
+        activityId,
+        record.numericScore,
+        record.observation,
+        record.syncVersion,
+      );
+    }
+  },
+
   async fetchExistingNotes(
     activityId: number,
     isOnline: boolean,
@@ -105,16 +251,7 @@ export const gradingService = {
         );
       }
 
-      return rows.map((n) => ({
-        enrollmentId: n.enrollment,
-        studentName: n.enrollment_name,
-        noteId: n.id,
-        noteUuid: n.uuid,
-        numericScore: n.numeric_score ? Number(n.numeric_score) : null,
-        observation: n.teacher_observation ?? "",
-        syncVersion: n.sync_version,
-        isDirty: false,
-      }));
+      return rows.map(mapNoteToRosterEntry);
     }
 
     const rows = await db.getAllAsync<{
@@ -139,7 +276,9 @@ export const gradingService = {
       noteId: r.id ?? undefined,
       noteUuid: r.uuid,
       numericScore: r.numeric_score ?? null,
+      originalNumericScore: r.numeric_score ?? null,
       observation: r.teacher_observation,
+      originalObservation: r.teacher_observation,
       syncVersion: r.sync_version,
       isDirty: r.sync_status === "pending",
     }));
@@ -152,13 +291,17 @@ export const gradingService = {
     const notesMap = new Map(existingNotes.map((n) => [n.enrollmentId, n]));
     return enrollments.map((enr) => {
       const existing = notesMap.get(enr.id);
+      const score = existing?.numericScore ?? null;
+      const observation = existing?.observation ?? "";
       return {
         enrollmentId: enr.id,
         studentName: enr.student_name,
         noteId: existing?.noteId,
         noteUuid: existing?.noteUuid ?? generateUUID(),
-        numericScore: existing?.numericScore ?? null,
-        observation: existing?.observation ?? "",
+        numericScore: score,
+        originalNumericScore: existing?.originalNumericScore ?? score,
+        observation,
+        originalObservation: existing?.originalObservation ?? observation,
         syncVersion: existing?.syncVersion ?? 0,
         isDirty: false,
       };
@@ -196,5 +339,26 @@ export const gradingService = {
     if (isOnline) {
       await gradingReplicateService.pushDirtyDocuments();
     }
+  },
+
+  async extendDueDate(
+    gradingContext: GradingContextT,
+    dueDate: string,
+    reason: string,
+  ): Promise<void> {
+    await apiClient.patch(
+      `/api/grading/evaluative-activities/${gradingContext.activityId}/`,
+      {
+        due_date: dueDate,
+        due_date_change_reason: reason,
+      },
+    );
+
+    const db = getDb();
+    await db.runAsync(
+      `UPDATE evaluative_activities_cache SET due_date = ? WHERE id = ?`,
+      dueDate,
+      gradingContext.activityId,
+    );
   },
 };

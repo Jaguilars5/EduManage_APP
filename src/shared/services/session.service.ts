@@ -77,8 +77,8 @@ export const sessionService = {
       for (const item of items) {
         await db.runAsync(
           `INSERT OR REPLACE INTO academic_periods
-            (id, code, name, start_date, end_date, year_weight, is_active)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            (id, code, name, start_date, end_date, year_weight, is_active, grades_locked)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
           item.id,
           item.code,
           item.name,
@@ -86,6 +86,7 @@ export const sessionService = {
           item.end_date,
           item.year_weight,
           item.is_active ? 1 : 0,
+          item.grades_locked ? 1 : 0,
         );
       }
 
@@ -102,6 +103,7 @@ export const sessionService = {
       end_date: string;
       year_weight: number;
       is_active: number;
+      grades_locked?: number;
     }>;
 
     return rows.map((p) => ({
@@ -112,6 +114,7 @@ export const sessionService = {
       end_date: p.end_date,
       year_weight: p.year_weight,
       is_active: !!p.is_active,
+      grades_locked: !!p.grades_locked,
     }));
   },
 };

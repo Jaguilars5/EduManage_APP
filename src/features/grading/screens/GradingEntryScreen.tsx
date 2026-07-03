@@ -1,4 +1,4 @@
-import { useEffect, useCallback } from "react";
+import { useEffect, useCallback, useState } from "react";
 import {
   View,
   Text,
@@ -10,9 +10,10 @@ import {
 import { ArrowLeft, Save, Wifi, WifiOff } from "lucide-react-native";
 import { useGrading } from "../hooks/useGrading";
 import { useNetworkStore } from "../../../shared/services/network.service";
-import { useGradingStore } from "../store/grading.store";
 import NoteRow from "../components/NoteRow";
 import GradingSummary from "../components/GradingSummary";
+import GradingBanner from "../components/GradingBanner";
+import ExtendDueDateModal from "../components/ExtendDueDateModal";
 
 interface Props {
   tssId: number;
@@ -27,15 +28,25 @@ export default function GradingEntryScreen({
 }: Props) {
   const {
     roster,
+    gradingContext,
+    maxScore,
     isLoading,
     isSaving,
+    canSave,
     selectActivity,
     save,
+    updateScore,
     updateRosterEntry,
+    extendDueDate,
+    reloadActivity,
   } = useGrading();
   const isConnected = useNetworkStore((s) => s.isConnected);
-  const selectedActivity = useGradingStore((s) => s.selectedActivity);
-  const selectedTss = useGradingStore((s) => s.selectedTss);
+
+  const [extendDueDateOpen, setExtendDueDateOpen] = useState(false);
+  const [extendingDueDate, setExtendingDueDate] = useState(false);
+  const [extendDueDateError, setExtendDueDateError] = useState<string | null>(
+    null,
+  );
 
   useEffect(() => {
     if (activityId) selectActivity(activityId);
@@ -54,14 +65,34 @@ export default function GradingEntryScreen({
       Alert.alert(
         "Error",
         err instanceof Error
-          ? `No se pudo guardar: ${err.message}`
+          ? err.message
           : "No se pudo guardar. Inténtalo de nuevo.",
       );
     }
   }, [save, isConnected]);
 
+  const handleExtendDueDate = useCallback(
+    async (dueDate: string, reason: string) => {
+      setExtendingDueDate(true);
+      setExtendDueDateError(null);
+      try {
+        await extendDueDate(dueDate, reason);
+        setExtendDueDateOpen(false);
+        await reloadActivity();
+      } catch (err) {
+        setExtendDueDateError(
+          err instanceof Error
+            ? err.message
+            : "No se pudo actualizar la fecha de entrega",
+        );
+      } finally {
+        setExtendingDueDate(false);
+      }
+    },
+    [extendDueDate, reloadActivity],
+  );
+
   const gradedCount = roster.filter((r) => r.numericScore !== null).length;
-  const maxScore = selectedActivity ? Number(selectedActivity.max_score) : 10;
 
   if (isLoading) {
     return (
@@ -91,16 +122,14 @@ export default function GradingEntryScreen({
         </View>
       </View>
 
-      {selectedActivity && (
-        <View className="bg-white px-4 py-2 border-b border-gray-100">
-          <Text className="text-sm font-semibold text-gray-900">
-            {selectedActivity.title}
-          </Text>
-          <Text className="text-xs text-gray-500">
-            Punt. máx: {selectedActivity.max_score} — Vence:{" "}
-            {selectedActivity.due_date}
-          </Text>
-        </View>
+      {gradingContext && (
+        <GradingBanner
+          gradingContext={gradingContext}
+          roster={roster}
+          onExtendDueDate={
+            isConnected ? () => setExtendDueDateOpen(true) : undefined
+          }
+        />
       )}
 
       <GradingSummary total={roster.length} graded={gradedCount} />
@@ -108,14 +137,13 @@ export default function GradingEntryScreen({
       <FlatList
         data={roster}
         keyExtractor={(item) => item.enrollmentId.toString()}
-        contentContainerStyle={{ padding: 16 }}
+        contentContainerStyle={{ padding: 16, paddingTop: 8 }}
         renderItem={({ item }) => (
           <NoteRow
             entry={item}
             maxScore={maxScore}
-            onScoreChange={(score) =>
-              updateRosterEntry(item.enrollmentId, { numericScore: score })
-            }
+            gradingContext={gradingContext}
+            onScoreChange={(score) => updateScore(item.enrollmentId, score)}
             onObservationChange={(text) =>
               updateRosterEntry(item.enrollmentId, { observation: text })
             }
@@ -125,9 +153,11 @@ export default function GradingEntryScreen({
 
       <View className="px-4 py-3 bg-white border-t border-gray-200">
         <TouchableOpacity
-          className="bg-emerald-600 rounded-xl py-4 items-center flex-row justify-center"
+          className={`rounded-xl py-4 items-center flex-row justify-center ${
+            canSave ? "bg-emerald-600" : "bg-emerald-600/60"
+          }`}
           onPress={handleSave}
-          disabled={isSaving}
+          disabled={!canSave || isSaving}
         >
           {isSaving ? (
             <ActivityIndicator color="white" />
@@ -141,12 +171,31 @@ export default function GradingEntryScreen({
           )}
         </TouchableOpacity>
 
+        {!canSave && roster.length > 0 && (
+          <Text className="text-xs text-gray-500 text-center mt-2">
+            {gradingContext && !canSave
+              ? "No hay cambios válidos para guardar o el período no permite calificar"
+              : "Realice cambios en las calificaciones para guardar"}
+          </Text>
+        )}
+
         {!isConnected && (
           <Text className="text-yellow-600 text-xs text-center mt-2">
             Sin conexión — los datos se sincronizarán automáticamente
           </Text>
         )}
       </View>
+
+      {gradingContext && (
+        <ExtendDueDateModal
+          visible={extendDueDateOpen}
+          gradingContext={gradingContext}
+          saving={extendingDueDate}
+          error={extendDueDateError}
+          onClose={() => setExtendDueDateOpen(false)}
+          onSubmit={handleExtendDueDate}
+        />
+      )}
     </View>
   );
 }

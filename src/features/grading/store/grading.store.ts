@@ -1,5 +1,8 @@
 import { create } from "zustand";
-import type { GradingRosterEntry } from "../types/grading.types";
+import type {
+  GradingRosterEntry,
+  GradingContextT,
+} from "../types/grading.types";
 import type {
   TeacherSubjectSection,
   Enrollment,
@@ -13,6 +16,8 @@ interface GradingState {
   selectedActivity: EvaluativeActivity | null;
   enrollments: Enrollment[];
   roster: GradingRosterEntry[];
+  gradingContext: GradingContextT | null;
+  maxScore: number | null;
   isLoading: boolean;
   isSaving: boolean;
 
@@ -22,6 +27,8 @@ interface GradingState {
   setSelectedActivity: (activity: EvaluativeActivity | null) => void;
   setEnrollments: (enrollments: Enrollment[]) => void;
   setRoster: (roster: GradingRosterEntry[]) => void;
+  setGradingContext: (context: GradingContextT | null) => void;
+  setMaxScore: (maxScore: number | null) => void;
   updateRosterEntry: (
     enrollmentId: number,
     entry: Partial<GradingRosterEntry>,
@@ -38,6 +45,8 @@ const initialState = {
   selectedActivity: null,
   enrollments: [],
   roster: [],
+  gradingContext: null,
+  maxScore: null,
   isLoading: false,
   isSaving: false,
 };
@@ -51,6 +60,8 @@ export const useGradingStore = create<GradingState>((set) => ({
   setSelectedActivity: (activity) => set({ selectedActivity: activity }),
   setEnrollments: (enrollments) => set({ enrollments }),
   setRoster: (roster) => set({ roster }),
+  setGradingContext: (context) => set({ gradingContext: context }),
+  setMaxScore: (maxScore) => set({ maxScore }),
   updateRosterEntry: (enrollmentId, entry) =>
     set((state) => ({
       roster: state.roster.map((r) =>
