@@ -5,16 +5,21 @@ interface Props {
 }
 
 const SEVERITY_COLORS: Record<string, { bg: string; text: string }> = {
-  ALTA: { bg: "bg-red-100", text: "text-red-700" },
-  ALTO: { bg: "bg-red-100", text: "text-red-700" },
-  MEDIA: { bg: "bg-yellow-100", text: "text-yellow-700" },
-  MEDIO: { bg: "bg-yellow-100", text: "text-yellow-700" },
-  BAJA: { bg: "bg-green-100", text: "text-green-700" },
-  BAJO: { bg: "bg-green-100", text: "text-green-700" },
+  HIGH: { bg: "bg-red-100", text: "text-red-700" },
+  MEDIUM: { bg: "bg-yellow-100", text: "text-yellow-700" },
+  LOW: { bg: "bg-green-100", text: "text-green-700" },
 };
 
+function normalizeSeverityKey(raw: string): string {
+  const upper = raw.toUpperCase();
+  if (upper === "ALTO" || upper === "ALTA") return "HIGH";
+  if (upper === "MEDIO" || upper === "MEDIA") return "MEDIUM";
+  if (upper === "BAJO" || upper === "BAJA") return "LOW";
+  return upper;
+}
+
 export default function SeverityBadge({ severityName }: Props) {
-  const color = SEVERITY_COLORS[severityName.toUpperCase()] ?? {
+  const color = SEVERITY_COLORS[normalizeSeverityKey(severityName)] ?? {
     bg: "bg-gray-100",
     text: "text-gray-700",
   };

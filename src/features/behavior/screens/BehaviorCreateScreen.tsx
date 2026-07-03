@@ -1,14 +1,11 @@
 import { useEffect } from "react";
+import { useNavigation } from "@react-navigation/native";
 import { View, ActivityIndicator, Text } from "react-native";
 import { useBehavior } from "../hooks/useBehavior";
 import IncidentForm from "../components/IncidentForm";
 
-interface Props {
-  onBack: () => void;
-  onSuccess: () => void;
-}
-
-export default function BehaviorCreateScreen({ onBack, onSuccess }: Props) {
+export default function BehaviorCreateScreen() {
+  const navigation = useNavigation();
   const {
     selectedTss,
     enrollments,
@@ -26,7 +23,7 @@ export default function BehaviorCreateScreen({ onBack, onSuccess }: Props) {
 
   async function handleSubmit(payload: Parameters<typeof createIncident>[0]) {
     await createIncident(payload);
-    onSuccess();
+    navigation.goBack();
   }
 
   if (incidentTypes.length === 0) {
@@ -47,7 +44,7 @@ export default function BehaviorCreateScreen({ onBack, onSuccess }: Props) {
       selectedPeriod={selectedPeriod}
       isSaving={isSaving}
       onSubmit={handleSubmit}
-      onBack={onBack}
+      onBack={() => navigation.goBack()}
     />
   );
 }

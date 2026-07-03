@@ -19,8 +19,8 @@ export const shouldSkipReplicatePull = async (
     if (!local) return false;
     if (local.sync_status === "pending") return true;
     return syncVersion < local.sync_version;
-  } catch {
-    console.error("Error verificando si se debe saltar la sincronización");
+  } catch (err) {
+    console.error("Error checking replicate pull skip for", recordUuid, err);
     return false;
   }
 };

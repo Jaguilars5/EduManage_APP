@@ -7,6 +7,9 @@ import {
   ActivityIndicator,
   Alert,
 } from "react-native";
+import { useNavigation, useRoute } from "@react-navigation/native";
+import type { RouteProp } from "@react-navigation/native";
+import type { AttendanceStackParamList } from "../../../app/navigation/AttendanceNavigator";
 import { ArrowLeft, Save, Wifi, WifiOff, Info, CheckCheck } from "lucide-react-native";
 import { useAttendance } from "../hooks/useAttendance";
 import { useAttendanceStore } from "../store/attendance.store";
@@ -18,21 +21,10 @@ import {
   getScheduleWindowMessage,
 } from "../utils/scheduleWindow";
 
-interface Props {
-  tssId: number;
-  date: string;
-  periodId: number;
-  classScheduleId: number;
-  onBack: () => void;
-}
-
-export default function TakeAttendanceScreen({
-  tssId,
-  date,
-  periodId,
-  classScheduleId,
-  onBack,
-}: Props) {
+export default function TakeAttendanceScreen() {
+  const navigation = useNavigation();
+  const route = useRoute<RouteProp<AttendanceStackParamList, "TakeAttendance">>();
+  const { tssId, date, periodId, classScheduleId } = route.params;
   const {
     sessionStudents,
     scheduleWindow,
@@ -98,7 +90,7 @@ export default function TakeAttendanceScreen({
   return (
     <View className="flex-1 bg-gray-50">
       <View className="bg-white px-4 py-3 flex-row items-center justify-between border-b border-gray-200">
-        <TouchableOpacity onPress={onBack} className="flex-row items-center">
+        <TouchableOpacity onPress={() => navigation.goBack()} className="flex-row items-center">
           <ArrowLeft size={22} color="#4B5563" />
         </TouchableOpacity>
 

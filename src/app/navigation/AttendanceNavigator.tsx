@@ -1,32 +1,24 @@
-import { useState } from "react";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import AttendanceSelectScreen from "../../features/attendance/screens/AttendanceSelectScreen";
 import TakeAttendanceScreen from "../../features/attendance/screens/TakeAttendanceScreen";
 
-export default function AttendanceNavigator() {
-  const [attendanceSession, setAttendanceSession] = useState<{
+export type AttendanceStackParamList = {
+  AttendanceSelect: undefined;
+  TakeAttendance: {
     tssId: number;
     date: string;
     periodId: number;
     classScheduleId: number;
-  } | null>(null);
+  };
+};
 
-  if (attendanceSession) {
-    return (
-      <TakeAttendanceScreen
-        tssId={attendanceSession.tssId}
-        date={attendanceSession.date}
-        periodId={attendanceSession.periodId}
-        classScheduleId={attendanceSession.classScheduleId}
-        onBack={() => setAttendanceSession(null)}
-      />
-    );
-  }
+const Stack = createNativeStackNavigator<AttendanceStackParamList>();
 
+export default function AttendanceNavigator() {
   return (
-    <AttendanceSelectScreen
-      onStart={(tssId, date, periodId, classScheduleId) =>
-        setAttendanceSession({ tssId, date, periodId, classScheduleId })
-      }
-    />
+    <Stack.Navigator screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="AttendanceSelect" component={AttendanceSelectScreen} />
+      <Stack.Screen name="TakeAttendance" component={TakeAttendanceScreen} />
+    </Stack.Navigator>
   );
 }

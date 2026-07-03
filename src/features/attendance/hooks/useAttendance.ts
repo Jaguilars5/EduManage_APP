@@ -75,7 +75,8 @@ export const useAttendance = () => {
           isConnected,
         );
         store.setClassSchedules(schedules);
-      } catch {
+      } catch (err) {
+        console.warn("Failed to load class schedules, using empty list:", err);
         store.setClassSchedules([]);
       } finally {
         store.setLoadingSchedules(false);

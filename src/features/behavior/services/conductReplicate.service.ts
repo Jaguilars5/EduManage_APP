@@ -1,5 +1,6 @@
 import apiClient from "../../../shared/services/api.client";
 import { getDb } from "../../../shared/database/database";
+import { SYNC_BATCH_SIZE } from "../../../constants/index";
 import type { ResponseApi } from "../../../shared/types/api.types";
 import { applyReplicateDocument } from "../../sync/utils/replicatePull";
 
@@ -81,7 +82,7 @@ export const conductReplicateService = {
        FROM conduct_incidents
        WHERE sync_status = 'pending'
        ORDER BY updated_at ASC
-       LIMIT 50`,
+       LIMIT ${SYNC_BATCH_SIZE}`,
     );
 
     if (rows.length === 0) return 0;
@@ -107,7 +108,8 @@ export const conductReplicateService = {
         { documents },
       );
       results = response.data?.data?.results ?? [];
-    } catch {
+    } catch (err) {
+      console.warn("Push dirty conduct incidents failed:", err);
       return 0;
     }
 
@@ -151,7 +153,8 @@ export const conductReplicateService = {
         }
       }
       return applied;
-    } catch {
+    } catch (err) {
+      console.warn("Pull changes for conduct incident failed:", err);
       return 0;
     }
   },

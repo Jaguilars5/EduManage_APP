@@ -15,6 +15,9 @@ import {
   Info,
   Clock,
 } from "lucide-react-native";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { AttendanceStackParamList } from "../../../app/navigation/AttendanceNavigator";
 import { useAttendance } from "../hooks/useAttendance";
 import {
   buildValidDateOptions,
@@ -22,16 +25,7 @@ import {
   getIsoWeekday,
 } from "../utils/validDates";
 
-interface Props {
-  onStart: (
-    tssId: number,
-    date: string,
-    periodId: number,
-    classScheduleId: number,
-  ) => void;
-}
-
-export default function AttendanceSelectScreen({ onStart }: Props) {
+export default function AttendanceSelectScreen() {
   const {
     selectedTss,
     selectedPeriod,
@@ -141,15 +135,18 @@ export default function AttendanceSelectScreen({ onStart }: Props) {
     selectedScheduleId
   );
 
+  const navigation =
+    useNavigation<NativeStackNavigationProp<AttendanceStackParamList>>();
+
   function handleStart() {
     if (!selectedTss || !selectedPeriod || !selectedDate || !selectedScheduleId)
       return;
-    onStart(
-      selectedTss.id,
-      selectedDate,
-      selectedPeriod.id,
-      selectedScheduleId,
-    );
+    navigation.navigate("TakeAttendance", {
+      tssId: selectedTss.id,
+      date: selectedDate,
+      periodId: selectedPeriod.id,
+      classScheduleId: selectedScheduleId,
+    });
   }
 
   if (isLoading) {
@@ -223,7 +220,7 @@ export default function AttendanceSelectScreen({ onStart }: Props) {
 
       {showDateList && dateOptions.length > 0 && (
         <View className="bg-white rounded-xl border border-gray-200 mt-2 overflow-hidden">
-          <ScrollView style={{ maxHeight: 260 }} nestedScrollEnabled>
+          <ScrollView className="max-h-[260px]" nestedScrollEnabled>
             {dateOptions.map((opt) => {
               const isSelected = opt.value === selectedDate;
               return (
@@ -279,7 +276,7 @@ export default function AttendanceSelectScreen({ onStart }: Props) {
 
           {showScheduleList && scheduleOptions.length > 0 && (
             <View className="bg-white rounded-xl border border-gray-200 mt-2 overflow-hidden">
-              <ScrollView style={{ maxHeight: 200 }} nestedScrollEnabled>
+              <ScrollView className="max-h-[200px]" nestedScrollEnabled>
                 {scheduleOptions.map((opt) => {
                   const isSelected = opt.value === selectedScheduleId;
                   return (

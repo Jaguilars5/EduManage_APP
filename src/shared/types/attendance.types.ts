@@ -85,9 +85,6 @@ export interface AttendanceSessionStudent {
   syncVersion: number;
 }
 
-/** @deprecated Use AttendanceSessionStudent */
-export type RosterEntry = AttendanceSessionStudent;
-
 export interface AttendanceSessionResponse {
   teacher_subject_section: { id: number; name: string };
   academic_period: number;

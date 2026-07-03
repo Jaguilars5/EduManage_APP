@@ -1,0 +1,90 @@
+import apiClient from "../../../shared/services/api.client";
+import { tssApi } from "../../../shared/api/teacherSubjectSections.api";
+import { enrollmentsApi } from "../../../shared/api/enrollments.api";
+import { DEFAULT_PAGE_SIZE } from "../../../constants/index";
+import type { ResponseApi, PaginatedData } from "../../../shared/types/api.types";
+import type {
+  TeacherSubjectSection,
+  Enrollment,
+} from "../../../shared/types/attendance.types";
+import type {
+  EvaluativeActivity,
+  TakeByActivityResponseT,
+  GradingContextT,
+} from "../types/grading.types";
+import { buildGradingContextFromResponse } from "./gradingResolveContext";
+
+const TAKE_BY_ACTIVITY_URL = "/api/grading/student-notes/take-by-activity/";
+
+interface RawStudentNote {
+  id: number;
+  uuid: string;
+  enrollment: number;
+  enrollment_name: string;
+  evaluative_activity: number;
+  evaluative_activity_title: string;
+  grading_mode: string;
+  numeric_score: string | null;
+  teacher_observation: string;
+  sync_version: number;
+  sync_status: string;
+}
+
+export const gradingApi = {
+  async fetchTssOptions(userId: number): Promise<TeacherSubjectSection[]> {
+    return tssApi.fetchActive(userId);
+  },
+
+  async fetchEnrollments(sectionId: number): Promise<Enrollment[]> {
+    return enrollmentsApi.fetchBySection(sectionId);
+  },
+
+  async fetchActivities(tssId: number): Promise<EvaluativeActivity[]> {
+    const { data } = await apiClient.get<
+      ResponseApi<PaginatedData<EvaluativeActivity>>
+    >(
+      `/api/grading/evaluative-activities/?teacher_subject_section=${tssId}&page_size=${DEFAULT_PAGE_SIZE}`,
+    );
+    return data.data?.results ?? [];
+  },
+
+  async fetchRosterWithContext(
+    activityId: number,
+    tssId: number,
+  ): Promise<TakeByActivityResponseT> {
+    const { data } = await apiClient.get<
+      ResponseApi<TakeByActivityResponseT>
+    >(TAKE_BY_ACTIVITY_URL, {
+      params: {
+        evaluative_activity_id: activityId,
+        teacher_subject_section_id: tssId,
+      },
+    });
+    return data.data;
+  },
+
+  async fetchExistingNotes(
+    activityId: number,
+  ): Promise<RawStudentNote[]> {
+    const { data } = await apiClient.get<
+      ResponseApi<PaginatedData<RawStudentNote>>
+    >(
+      `/api/grading/student-notes/?evaluative_activity=${activityId}&page_size=${DEFAULT_PAGE_SIZE}`,
+    );
+    return data.data?.results ?? [];
+  },
+
+  async extendDueDate(
+    activityId: number,
+    dueDate: string,
+    reason: string,
+  ): Promise<void> {
+    await apiClient.patch(
+      `/api/grading/evaluative-activities/${activityId}/`,
+      {
+        due_date: dueDate,
+        due_date_change_reason: reason,
+      },
+    );
+  },
+};

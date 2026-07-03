@@ -1,9 +1,17 @@
 import axios from "axios";
 import { getTokenManager } from "./token.service";
+import { API_TIMEOUT } from "../../constants/index";
+
+const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL;
+if (!API_BASE_URL) {
+  throw new Error(
+    "EXPO_PUBLIC_API_URL environment variable is not set. Create a .env file with EXPO_PUBLIC_API_URL=http://<your-backend>:8000",
+  );
+}
 
 const apiClient = axios.create({
-  baseURL: process.env.EXPO_PUBLIC_API_URL || "http://192.168.1.100:8000",
-  timeout: 30000,
+  baseURL: API_BASE_URL,
+  timeout: API_TIMEOUT,
   headers: {
     "Content-Type": "application/json",
   },

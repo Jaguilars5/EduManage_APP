@@ -58,7 +58,8 @@ async function loadLastPullTimestamp(): Promise<string | null> {
       META_LAST_PULL,
     );
     return row?.value ?? null;
-  } catch {
+  } catch (err) {
+    console.warn("Failed to load last pull timestamp from DB:", err);
     return null;
   }
 }
@@ -72,7 +73,8 @@ async function saveLastPullTimestamp(ts: string): Promise<void> {
       ts,
     );
     lastPullTimestamp = ts;
-  } catch {
+  } catch (err) {
+    console.warn("Failed to persist last pull timestamp:", err);
     lastPullTimestamp = ts;
   }
 }
@@ -97,7 +99,8 @@ async function shouldSkipPullUpsert(
 
     const incoming = Number(payload.sync_version) || 0;
     return incoming < local.sync_version;
-  } catch {
+  } catch (err) {
+    console.warn("Error checking pull upsert skip for", dbTable, err);
     return false;
   }
 }
@@ -174,8 +177,8 @@ async function reconcilePendingAttendance(): Promise<void> {
       }
       await queueService.enqueue("attendance", operation, row.uuid, payload);
     }
-  } catch {
-    console.error("Error recolectando pendientes de asistencia");
+  } catch (err) {
+    console.error("Error collecting pending attendance records:", err);
   }
 }
 
@@ -353,8 +356,8 @@ export const syncService = {
     if (batch.length > 0) {
       try {
         await execStatements(batch);
-      } catch {
-        console.error("Error ejecutando batch de limpieza de datos obsoletos");
+      } catch (err) {
+        console.error("Error executing stale data cleanup batch:", err);
       }
     }
   },

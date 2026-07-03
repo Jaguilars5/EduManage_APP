@@ -18,8 +18,8 @@ export default function LoginScreen() {
     if (!username || !password) return;
     try {
       await login(username, password);
-    } catch {
-      // El error ya se muestra vía `error` (useAuth lo guarda con setError).
+    } catch (err) {
+      console.warn("Login failed (error shown via useAuth):", err);
     }
   }
 

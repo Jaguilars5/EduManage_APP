@@ -49,11 +49,11 @@ export default function GradingBanner({
     <View className={`mx-4 mt-3 rounded-xl border px-4 py-3 ${containerClass}`}>
       <View className="flex-row items-start gap-2">
         {isError ? (
-          <Lock size={16} color="#991B1B" style={{ marginTop: 2 }} />
+          <Lock size={16} color="#991B1B" className="mt-0.5" />
         ) : isWarning ? (
-          <AlertTriangle size={16} color="#92400E" style={{ marginTop: 2 }} />
+          <AlertTriangle size={16} color="#92400E" className="mt-0.5" />
         ) : (
-          <CalendarClock size={16} color="#334155" style={{ marginTop: 2 }} />
+          <CalendarClock size={16} color="#334155" className="mt-0.5" />
         )}
         <View className="flex-1">
           <Text className={`text-sm font-semibold ${textClass}`}>

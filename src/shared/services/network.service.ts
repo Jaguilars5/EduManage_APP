@@ -1,5 +1,8 @@
 import NetInfo from "@react-native-community/netinfo";
 import { create } from "zustand";
+import { eventBus } from "../utils/eventBus";
+
+export const NETWORK_RECONNECT_EVENT = "network:reconnect";
 
 interface NetworkState {
   isConnected: boolean;
@@ -8,20 +11,9 @@ interface NetworkState {
   setManualOffline: (offline: boolean) => void;
 }
 
-function triggerSyncOnReconnect(prevEffective: boolean, nextEffective: boolean) {
-  if (!nextEffective || prevEffective) return;
-
-  import("../database/database")
-    .then(({ isDbReady }) => {
-      if (!isDbReady()) return;
-      return import("../../features/sync/services/sync.service");
-    })
-    .then((mod) => {
-      if (mod) mod.syncService.fullSync();
-    })
-    .catch(() => {
-      // DB aún no lista o sync no disponible.
-    });
+function notifyReconnect(prev: boolean, next: boolean) {
+  if (!next || prev) return;
+  eventBus.emit(NETWORK_RECONNECT_EVENT);
 }
 
 export const useNetworkStore = create<NetworkState>((set, get) => {
@@ -31,7 +23,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => {
     const effective = realConnected && !get().manualOffline;
 
     set({ realConnected, isConnected: effective });
-    triggerSyncOnReconnect(prevEffective, effective);
+    notifyReconnect(prevEffective, effective);
   });
 
   return {
@@ -43,7 +35,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => {
       const effective = get().realConnected && !manualOffline;
 
       set({ manualOffline, isConnected: effective });
-      triggerSyncOnReconnect(prevEffective, effective);
+      notifyReconnect(prevEffective, effective);
     },
   };
 });

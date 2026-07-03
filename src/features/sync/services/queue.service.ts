@@ -1,4 +1,5 @@
 import { getDb } from "../../../shared/database/database";
+import { SYNC_BATCH_SIZE } from "../../../constants/index";
 import { SyncOperation, SyncQueueItem } from "../../../shared/types/sync.types";
 import { createHash } from "../../../shared/utils/crypto";
 
@@ -42,7 +43,7 @@ export const queueService = {
   async getPending(): Promise<SyncQueueItem[]> {
     const db = getDb();
     const rows = await db.getAllAsync<SyncQueueItem>(
-      "SELECT * FROM sync_queue WHERE status = 'pending' ORDER BY created_at ASC LIMIT 50",
+      `SELECT * FROM sync_queue WHERE status = 'pending' ORDER BY created_at ASC LIMIT ${SYNC_BATCH_SIZE}`,
     );
     return rows;
   },

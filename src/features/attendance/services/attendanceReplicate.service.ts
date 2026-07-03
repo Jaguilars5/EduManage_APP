@@ -1,5 +1,6 @@
 import apiClient from "../../../shared/services/api.client";
 import { getDb } from "../../../shared/database/database";
+import { SYNC_BATCH_SIZE } from "../../../constants/index";
 import type { ResponseApi } from "../../../shared/types/api.types";
 
 type ReplicatePushResult = {
@@ -68,7 +69,7 @@ export const attendanceReplicateService = {
        FROM attendance
        WHERE sync_status = 'pending'${uuidFilter}
        ORDER BY updated_at ASC
-       LIMIT 50`,
+       LIMIT ${SYNC_BATCH_SIZE}`,
       ...uuidParams,
     );
 
@@ -97,7 +98,8 @@ export const attendanceReplicateService = {
         { documents },
       );
       results = response.data?.data?.results ?? [];
-    } catch {
+    } catch (err) {
+      console.warn("Push dirty attendance failed (network):", err);
       if (options?.requireApplied) {
         throw new Error("No se pudo conectar con el servidor para sincronizar.");
       }

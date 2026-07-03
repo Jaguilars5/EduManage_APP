@@ -7,8 +7,6 @@ import {
   sessionService,
   resolveCurrentPeriod,
 } from "../services/session.service";
-import { useNetworkStore } from "../services/network.service";
-import { useAuthStore } from "../../features/auth/store/auth.store";
 
 interface SessionState {
   subjects: TeacherSubjectSection[];
@@ -19,7 +17,7 @@ interface SessionState {
   loaded: boolean;
   error: string | null;
 
-  loadSession: () => Promise<void>;
+  loadSession: (userId: number, isConnected: boolean) => Promise<void>;
   selectSubject: (subject: TeacherSubjectSection) => void;
   clearSubject: () => void;
 }
@@ -33,15 +31,11 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   loaded: false,
   error: null,
 
-  loadSession: async () => {
-    const user = useAuthStore.getState().user;
-    if (!user) return;
-
+  loadSession: async (userId: number, isConnected: boolean) => {
     set({ isLoading: true, error: null });
     try {
-      const { isConnected } = useNetworkStore.getState();
       const [subjects, periods] = await Promise.all([
-        sessionService.fetchSubjects(user.id, isConnected),
+        sessionService.fetchSubjects(userId, isConnected),
         sessionService.fetchAcademicPeriods(isConnected),
       ]);
 

@@ -11,6 +11,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { BookOpen, CalendarRange, LogOut, Layers } from "lucide-react-native";
 import { useSessionStore } from "../../../shared/store/session.store";
 import { useAuthStore } from "../../auth/store/auth.store";
+import { useNetworkStore } from "../../../shared/services/network.service";
 import { getTokenManager } from "../../../shared/services/token.service";
 
 const CARD_COLORS = [
@@ -72,9 +73,12 @@ export default function SubjectSelectScreen() {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
 
+  const isConnected = useNetworkStore((s) => s.isConnected);
+
   useEffect(() => {
-    loadSession();
-  }, []);
+    if (!user) return;
+    loadSession(user.id, isConnected);
+  }, [user?.id, isConnected]);
 
   async function handleLogout() {
     await getTokenManager().clearTokens();
@@ -137,7 +141,7 @@ export default function SubjectSelectScreen() {
             : { paddingBottom: 24, paddingTop: 4 }
         }
         refreshControl={
-          <RefreshControl refreshing={isLoading} onRefresh={loadSession} />
+          <RefreshControl refreshing={isLoading} onRefresh={() => { if (user) loadSession(user.id, isConnected); }} />
         }
         renderItem={({ item, index }) => {
           const c = CARD_COLORS[index % CARD_COLORS.length];
@@ -145,8 +149,7 @@ export default function SubjectSelectScreen() {
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={() => selectSubject(item)}
-              className={`flex-1 m-2 rounded-2xl p-4 border ${c.bg} ${c.border}`}
-              style={{ minHeight: 150 }}
+              className={`flex-1 m-2 rounded-2xl p-4 border min-h-[150px] ${c.bg} ${c.border}`}
             >
               <View className="w-11 h-11 rounded-xl bg-white items-center justify-center mb-3">
                 <BookOpen size={22} color={c.icon} />

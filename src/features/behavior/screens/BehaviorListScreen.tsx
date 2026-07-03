@@ -7,15 +7,16 @@ import {
   ActivityIndicator,
   RefreshControl,
 } from "react-native";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { BehaviorStackParamList } from "../../../app/navigation/BehaviorNavigator";
 import { Plus, AlertTriangle } from "lucide-react-native";
 import { useBehavior } from "../hooks/useBehavior";
 import IncidentCard from "../components/IncidentCard";
 
-interface Props {
-  onCreate: () => void;
-}
-
-export default function BehaviorListScreen({ onCreate }: Props) {
+export default function BehaviorListScreen() {
+  const navigation =
+    useNavigation<NativeStackNavigationProp<BehaviorStackParamList>>();
   const { incidents, isLoading, loadIncidents } = useBehavior();
 
   useEffect(() => {
@@ -85,7 +86,7 @@ export default function BehaviorListScreen({ onCreate }: Props) {
 
       <TouchableOpacity
         className="absolute bottom-6 right-6 bg-orange-600 rounded-full w-14 h-14 items-center justify-center shadow-lg"
-        onPress={onCreate}
+          onPress={() => navigation.navigate("BehaviorCreate")}
       >
         <Plus size={28} color="white" />
       </TouchableOpacity>

@@ -1,14 +1,13 @@
 import { useEffect, useCallback, useRef } from "react";
-import { useNetworkStore } from "../../../shared/services/network.service";
+import { useState } from "react";
+import { useNetworkStore, NETWORK_RECONNECT_EVENT } from "../../../shared/services/network.service";
+import { eventBus } from "../../../shared/utils/eventBus";
 import { syncService } from "../services/sync.service";
 import { queueService } from "../services/queue.service";
 import { attendanceReplicateService } from "../../attendance/services/attendanceReplicate.service";
 import { conductReplicateService } from "../../behavior/services/conductReplicate.service";
 import { gradingReplicateService } from "../../grading/services/gradingReplicate.service";
-import { useState } from "react";
-
-const SYNC_RETRY_INTERVAL_MS = 60_000;
-const MIN_SYNC_GAP_MS = 15_000;
+import { SYNC_RETRY_INTERVAL_MS, MIN_SYNC_GAP_MS, PENDING_COUNT_POLL_MS } from "../../../constants/index";
 
 const countAllPending = async (): Promise<number> => {
   const queueCount = await queueService.countPending();
@@ -37,7 +36,7 @@ export const useSync = () => {
 
   useEffect(() => {
     refreshPendingCount();
-    const interval = setInterval(refreshPendingCount, 30000);
+    const interval = setInterval(refreshPendingCount, PENDING_COUNT_POLL_MS);
     return () => clearInterval(interval);
   }, [refreshPendingCount]);
 
@@ -46,6 +45,10 @@ export const useSync = () => {
 
     runSyncIfDue();
 
+    const unsubscribe = eventBus.on(NETWORK_RECONNECT_EVENT, () => {
+      runSyncIfDue();
+    });
+
     const retryInterval = setInterval(async () => {
       const count = await countAllPending();
       if (count > 0) {
@@ -53,7 +56,10 @@ export const useSync = () => {
       }
     }, SYNC_RETRY_INTERVAL_MS);
 
-    return () => clearInterval(retryInterval);
+    return () => {
+      unsubscribe();
+      clearInterval(retryInterval);
+    };
   }, [isConnected, runSyncIfDue]);
 
   return { isConnected, pendingCount, refreshPendingCount };

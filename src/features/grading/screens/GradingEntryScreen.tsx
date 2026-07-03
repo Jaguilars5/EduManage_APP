@@ -8,6 +8,9 @@ import {
   Alert,
 } from "react-native";
 import { ArrowLeft, Save, Wifi, WifiOff } from "lucide-react-native";
+import { useNavigation, useRoute } from "@react-navigation/native";
+import type { RouteProp } from "@react-navigation/native";
+import type { GradingStackParamList } from "../../../app/navigation/GradingNavigator";
 import { useGrading } from "../hooks/useGrading";
 import { useNetworkStore } from "../../../shared/services/network.service";
 import NoteRow from "../components/NoteRow";
@@ -15,17 +18,10 @@ import GradingSummary from "../components/GradingSummary";
 import GradingBanner from "../components/GradingBanner";
 import ExtendDueDateModal from "../components/ExtendDueDateModal";
 
-interface Props {
-  tssId: number;
-  activityId: number;
-  onBack: () => void;
-}
-
-export default function GradingEntryScreen({
-  tssId,
-  activityId,
-  onBack,
-}: Props) {
+export default function GradingEntryScreen() {
+  const navigation = useNavigation();
+  const route = useRoute<RouteProp<GradingStackParamList, "GradingEntry">>();
+  const { tssId, activityId } = route.params;
   const {
     roster,
     gradingContext,
@@ -106,7 +102,7 @@ export default function GradingEntryScreen({
   return (
     <View className="flex-1 bg-gray-50">
       <View className="bg-white px-4 py-3 flex-row items-center justify-between border-b border-gray-200">
-        <TouchableOpacity onPress={onBack} className="flex-row items-center">
+        <TouchableOpacity onPress={() => navigation.goBack()} className="flex-row items-center">
           <ArrowLeft size={22} color="#4B5563" />
         </TouchableOpacity>
 

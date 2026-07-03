@@ -1,4 +1,6 @@
 import apiClient from "../../../shared/services/api.client";
+import { tssApi } from "../../../shared/api/teacherSubjectSections.api";
+import { DEFAULT_PAGE_SIZE } from "../../../constants/index";
 import type {
   ResponseApi,
   PaginatedData,
@@ -11,7 +13,7 @@ import type { TeacherSubjectSection } from "../../../shared/types/attendance.typ
 
 export const activitiesService = {
   async list(tssId?: number): Promise<EvaluativeActivityT[]> {
-    const params = new URLSearchParams({ page_size: "100" });
+    const params = new URLSearchParams({ page_size: String(DEFAULT_PAGE_SIZE) });
     if (tssId) params.append("teacher_subject_section", String(tssId));
     const { data } = await apiClient.get<
       ResponseApi<PaginatedData<EvaluativeActivityT>>
@@ -20,16 +22,13 @@ export const activitiesService = {
   },
 
   async fetchTssOptions(userId: number): Promise<TeacherSubjectSection[]> {
-    const { data } = await apiClient.get<
-      ResponseApi<PaginatedData<TeacherSubjectSection>>
-    >(`/api/academic/teacher-subject-sections/?user=${userId}&is_active=true`);
-    return data.data?.results ?? [];
+    return tssApi.fetchActive(userId);
   },
 
   async fetchActivityTypes(): Promise<ActivityTypeT[]> {
     const { data } = await apiClient.get<
       ResponseApi<PaginatedData<ActivityTypeT>>
-    >("/api/grading/activity-types/?page_size=100");
+    >(`/api/grading/activity-types/?page_size=${DEFAULT_PAGE_SIZE}`);
     return data.data?.results ?? [];
   },
 };

@@ -1,26 +1,22 @@
-import { useState } from "react";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import GradingSelectScreen from "../../features/grading/screens/GradingSelectScreen";
 import GradingEntryScreen from "../../features/grading/screens/GradingEntryScreen";
 
-export default function GradingNavigator() {
-  const [session, setSession] = useState<{
+export type GradingStackParamList = {
+  GradingSelect: undefined;
+  GradingEntry: {
     tssId: number;
     activityId: number;
-  } | null>(null);
+  };
+};
 
-  if (session) {
-    return (
-      <GradingEntryScreen
-        tssId={session.tssId}
-        activityId={session.activityId}
-        onBack={() => setSession(null)}
-      />
-    );
-  }
+const Stack = createNativeStackNavigator<GradingStackParamList>();
 
+export default function GradingNavigator() {
   return (
-    <GradingSelectScreen
-      onSelectActivity={(tssId, activityId) => setSession({ tssId, activityId })}
-    />
+    <Stack.Navigator screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="GradingSelect" component={GradingSelectScreen} />
+      <Stack.Screen name="GradingEntry" component={GradingEntryScreen} />
+    </Stack.Navigator>
   );
 }

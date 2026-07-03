@@ -60,7 +60,7 @@ export default function App() {
   }, []);
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <GestureHandlerRootView className="flex-1">
       <SafeAreaProvider>
         {!dbReady ? (
           <View className="flex-1 justify-center items-center bg-white">

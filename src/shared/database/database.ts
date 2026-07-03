@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import { MIGRATIONS } from "./migrations";
+import { DB_NAME, DB_RETRY_MAX_ATTEMPTS, DB_RETRY_DELAY_BASE } from "../../constants/index";
 
 const isNative = Platform.OS === "ios" || Platform.OS === "android";
 
@@ -47,14 +48,14 @@ function createMockDb(): AppDatabase {
 async function runWithRetry<T>(
   op: () => Promise<T>,
   attempt = 0,
-  maxAttempts = 8,
+  maxAttempts = DB_RETRY_MAX_ATTEMPTS,
 ): Promise<T> {
   try {
     return await op();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (attempt < maxAttempts && LOCKED_ERROR_RE.test(message)) {
-      await sleep(80 * (attempt + 1));
+      await sleep(DB_RETRY_DELAY_BASE * (attempt + 1));
       return runWithRetry(op, attempt + 1, maxAttempts);
     }
     throw error;
@@ -88,8 +89,8 @@ async function closeNativeDatabase(): Promise<void> {
   if (!nativeDb?.closeAsync) return;
   try {
     await nativeDb.closeAsync();
-  } catch {
-    // Ignorar errores al cerrar conexión previa (p. ej. hot reload).
+  } catch (err) {
+    console.warn("Error closing previous database connection:", err);
   } finally {
     nativeDb = null;
   }
@@ -97,9 +98,9 @@ async function closeNativeDatabase(): Promise<void> {
 
 async function openNativeDatabase(): Promise<NativeSqliteDb> {
   await closeNativeDatabase();
-  const SQLite = require("expo-sqlite");
-  const realDb = await runWithRetry(
-    () => SQLite.openDatabaseAsync("docente.db"),
+  const SQLite: typeof import("expo-sqlite") = require("expo-sqlite");
+  const realDb = await runWithRetry<NativeSqliteDb>(
+    () => SQLite.openDatabaseAsync(DB_NAME) as Promise<NativeSqliteDb>,
     0,
     12,
   );

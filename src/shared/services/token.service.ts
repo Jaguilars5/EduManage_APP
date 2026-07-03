@@ -38,12 +38,7 @@ const getSecureStorage = () => {
 const createTokenManager = () => {
   const storage = getSecureStorage();
 
-  let accessTokenPromise: Promise<string | null> =
-    storage.getItem(ACCESS_TOKEN_KEY);
-
   return {
-    getAccessToken: () => null,
-
     getAccessTokenAsync: async () => {
       return storage.getItem(ACCESS_TOKEN_KEY);
     },

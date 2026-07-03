@@ -1,18 +1,19 @@
-import { useState } from "react";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import BehaviorListScreen from "../../features/behavior/screens/BehaviorListScreen";
 import BehaviorCreateScreen from "../../features/behavior/screens/BehaviorCreateScreen";
 
+export type BehaviorStackParamList = {
+  BehaviorList: undefined;
+  BehaviorCreate: undefined;
+};
+
+const Stack = createNativeStackNavigator<BehaviorStackParamList>();
+
 export default function BehaviorNavigator() {
-  const [creating, setCreating] = useState(false);
-
-  if (creating) {
-    return (
-      <BehaviorCreateScreen
-        onBack={() => setCreating(false)}
-        onSuccess={() => setCreating(false)}
-      />
-    );
-  }
-
-  return <BehaviorListScreen onCreate={() => setCreating(true)} />;
+  return (
+    <Stack.Navigator screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="BehaviorList" component={BehaviorListScreen} />
+      <Stack.Screen name="BehaviorCreate" component={BehaviorCreateScreen} />
+    </Stack.Navigator>
+  );
 }

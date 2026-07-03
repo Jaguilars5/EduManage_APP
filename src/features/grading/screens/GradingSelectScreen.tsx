@@ -6,15 +6,16 @@ import {
   TouchableOpacity,
   ActivityIndicator,
 } from "react-native";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { GradingStackParamList } from "../../../app/navigation/GradingNavigator";
 import { GraduationCap } from "lucide-react-native";
 import { useGrading } from "../hooks/useGrading";
 import { useSessionStore } from "../../../shared/store/session.store";
 
-interface Props {
-  onSelectActivity: (tssId: number, activityId: number) => void;
-}
-
-export default function GradingSelectScreen({ onSelectActivity }: Props) {
+export default function GradingSelectScreen() {
+  const navigation =
+    useNavigation<NativeStackNavigationProp<GradingStackParamList>>();
   const { activities, selectedTss, isLoading, selectTss } = useGrading();
   const selectedSubject = useSessionStore((s) => s.selectedSubject);
 
@@ -60,7 +61,7 @@ export default function GradingSelectScreen({ onSelectActivity }: Props) {
               key={act.id}
               className="p-4 border-b border-gray-100"
               onPress={() =>
-                selectedTss && onSelectActivity(selectedTss.id, act.id)
+                selectedTss && navigation.navigate("GradingEntry", { tssId: selectedTss.id, activityId: act.id })
               }
             >
               <Text className="font-medium text-gray-900">{act.title}</Text>

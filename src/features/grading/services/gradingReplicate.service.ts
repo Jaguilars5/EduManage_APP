@@ -1,5 +1,6 @@
 import apiClient from "../../../shared/services/api.client";
 import { getDb } from "../../../shared/database/database";
+import { SYNC_BATCH_SIZE } from "../../../constants/index";
 import type { ResponseApi } from "../../../shared/types/api.types";
 import { applyReplicateDocument } from "../../sync/utils/replicatePull";
 
@@ -70,7 +71,7 @@ export const gradingReplicateService = {
        FROM student_notes
        WHERE sync_status = 'pending'
        ORDER BY updated_at ASC
-       LIMIT 50`,
+       LIMIT ${SYNC_BATCH_SIZE}`,
     );
 
     if (rows.length === 0) return 0;
@@ -93,7 +94,8 @@ export const gradingReplicateService = {
         { documents },
       );
       results = response.data?.data?.results ?? [];
-    } catch {
+    } catch (err) {
+      console.warn("Push dirty student notes failed:", err);
       return 0;
     }
 
@@ -143,8 +145,8 @@ export const gradingReplicateService = {
             applied += 1;
           }
         }
-      } catch {
-        // retry next activity on next sync
+      } catch (err) {
+        console.warn("Pull changes for grading activity failed:", err);
       }
     }
     return applied;
