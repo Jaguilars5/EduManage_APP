@@ -5,6 +5,7 @@ import { getHandler } from "../utils/handlerRegistry";
 import { attendanceReplicateService } from "../../attendance/services/attendanceReplicate.service";
 import { conductReplicateService } from "../../behavior/services/conductReplicate.service";
 import { gradingReplicateService } from "../../grading/services/gradingReplicate.service";
+import { generateUUID } from "../../../shared/utils/crypto";
 import type {
   SyncPushResponse,
   SyncPullResponse,
@@ -13,6 +14,7 @@ import type { ResponseApi } from "../../../shared/types/api.types";
 import { useSessionStore } from "../../../shared/store/session.store";
 
 const META_LAST_PULL = "last_pull_timestamp";
+const META_LAST_SYNC = "last_sync_at";
 const PUSH_RETRY_ATTEMPTS = 3;
 const PUSH_RETRY_DELAY_MS = 1500;
 
@@ -183,12 +185,40 @@ async function reconcilePendingAttendance(): Promise<void> {
 }
 
 export const syncService = {
-  async pushChanges(): Promise<void> {
+  async saveSyncTimestamp(): Promise<void> {
+    const db = getDb();
+    try {
+      await db.runAsync(
+        "INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)",
+        META_LAST_SYNC,
+        new Date().toISOString(),
+      );
+    } catch (err) {
+      console.warn("Failed to save sync timestamp:", err);
+    }
+  },
+
+  async getSyncTimestamp(): Promise<string | null> {
+    const db = getDb();
+    try {
+      const row = await db.getFirstAsync<{ value: string }>(
+        "SELECT value FROM sync_meta WHERE key = ?",
+        META_LAST_SYNC,
+      );
+      return row?.value ?? null;
+    } catch (err) {
+      console.warn("Failed to load sync timestamp:", err);
+      return null;
+    }
+  },
+
+  async pushChanges(): Promise<{ success: boolean; error?: string }> {
     await reconcilePendingAttendance();
 
     const pending = await queueService.getPending();
-    if (pending.length === 0) return;
+    if (pending.length === 0) return { success: true };
 
+    const batchId = generateUUID();
     const operations = pending.map((item) => ({
       source_table: item.source_table,
       operation: item.operation,
@@ -200,15 +230,16 @@ export const syncService = {
     try {
       const response = await apiClient.post<ResponseApi<SyncPushResponse>>(
         "/api/integration/sync/push/",
-        { operations },
+        { client_batch_id: batchId, operations },
       );
       results = response.data?.data?.results ?? [];
     } catch (error) {
       syncError("push de cola falló (red o servidor)", error);
-      return;
+      return { success: false, error: "Error de conexión al sincronizar" };
     }
 
     const batch: string[] = [];
+    let hasError = false;
 
     for (let i = 0; i < results.length; i++) {
       const result = results[i];
@@ -221,6 +252,7 @@ export const syncService = {
 
       if (result.status === "SYNCED") {
         if (serverVersion > 0 && serverVersion < sentVersion) {
+          hasError = true;
           continue;
         }
         markQueueAndRecordSynced(batch, item, result.record_uuid);
@@ -231,6 +263,7 @@ export const syncService = {
       } else if (result.status === "QUEUED") {
         markQueueAndRecordSynced(batch, item, result.record_uuid);
       } else {
+        hasError = true;
         batch.push(
           `UPDATE sync_queue SET status = 'error', last_error = ${sq(result.message || result.error || "Sync rechazado")}, attempts = attempts + 1 WHERE id = ${sq(item.id)};`,
         );
@@ -247,6 +280,7 @@ export const syncService = {
         );
       }
     }
+    return { success: !hasError };
   },
 
   async pullReplicateChanges(since: string): Promise<void> {
@@ -362,23 +396,36 @@ export const syncService = {
     }
   },
 
-  async fullSync(): Promise<void> {
-    if (isSyncing) return;
+  async fullSync(): Promise<{ success: boolean; error?: string }> {
+    if (isSyncing) return { success: true };
     isSyncing = true;
     try {
       await attendanceReplicateService.pushDirtyDocuments();
       await conductReplicateService.pushDirtyDocuments();
       await gradingReplicateService.pushDirtyDocuments();
-      await this.pushChanges();
+
+      const firstPush = await this.pushChanges();
+      if (!firstPush.success) {
+        return { success: false, error: firstPush.error || "Error en push inicial" };
+      }
 
       for (let attempt = 0; attempt < PUSH_RETRY_ATTEMPTS; attempt++) {
         const pending = await queueService.countPending();
         if (pending === 0) break;
         await sleep(PUSH_RETRY_DELAY_MS);
-        await this.pushChanges();
+        const retry = await this.pushChanges();
+        if (!retry.success) {
+          return { success: false, error: retry.error || "Error en reintento de push" };
+        }
       }
 
       await this.pullChanges();
+      await this.saveSyncTimestamp();
+      return { success: true };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "Error desconocido durante sincronización";
+      syncError("fullSync", error);
+      return { success: false, error: msg };
     } finally {
       isSyncing = false;
     }

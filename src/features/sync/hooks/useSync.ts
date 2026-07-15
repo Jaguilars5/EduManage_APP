@@ -1,5 +1,6 @@
 import { useEffect, useCallback, useRef } from "react";
 import { useState } from "react";
+import Toast from "react-native-toast-message";
 import { useNetworkStore, NETWORK_RECONNECT_EVENT } from "../../../shared/services/network.service";
 import { eventBus } from "../../../shared/utils/eventBus";
 import { syncService } from "../services/sync.service";
@@ -8,6 +9,8 @@ import { attendanceReplicateService } from "../../attendance/services/attendance
 import { conductReplicateService } from "../../behavior/services/conductReplicate.service";
 import { gradingReplicateService } from "../../grading/services/gradingReplicate.service";
 import { SYNC_RETRY_INTERVAL_MS, MIN_SYNC_GAP_MS, PENDING_COUNT_POLL_MS } from "../../../constants/index";
+
+export type SyncStatus = "idle" | "syncing" | "success" | "error";
 
 const countAllPending = async (): Promise<number> => {
   const queueCount = await queueService.countPending();
@@ -20,7 +23,11 @@ const countAllPending = async (): Promise<number> => {
 export const useSync = () => {
   const isConnected = useNetworkStore((s) => s.isConnected);
   const [pendingCount, setPendingCount] = useState(0);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("idle");
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const [lastError, setLastError] = useState<string | null>(null);
   const lastSyncAtRef = useRef(0);
+  const wasInErrorRef = useRef(false);
 
   const refreshPendingCount = useCallback(async () => {
     setPendingCount(await countAllPending());
@@ -30,9 +37,43 @@ export const useSync = () => {
     const now = Date.now();
     if (now - lastSyncAtRef.current < MIN_SYNC_GAP_MS) return;
     lastSyncAtRef.current = now;
-    await syncService.fullSync();
+    setSyncStatus("syncing");
+    const result = await syncService.fullSync();
+    if (result.success) {
+      setSyncStatus("success");
+      setLastError(null);
+      setLastSyncAt(new Date().toISOString());
+      if (wasInErrorRef.current) {
+        Toast.show({
+          type: "success",
+          text1: "Sincronización exitosa",
+          text2: "Todos los datos se guardaron correctamente.",
+          visibilityTime: 3000,
+        });
+      }
+      wasInErrorRef.current = false;
+    } else {
+      setSyncStatus("error");
+      const msg = result.error || "Error de conexión";
+      setLastError(msg);
+      if (!wasInErrorRef.current) {
+        Toast.show({
+          type: "error",
+          text1: "Sincronización fallida",
+          text2: "No se pudieron enviar algunos datos. Verifica tu conexión y se reintentará automáticamente.",
+          visibilityTime: 4000,
+        });
+      }
+      wasInErrorRef.current = true;
+    }
     await refreshPendingCount();
   }, [refreshPendingCount]);
+
+  useEffect(() => {
+    syncService.getSyncTimestamp().then((ts) => {
+      setLastSyncAt(ts);
+    });
+  }, []);
 
   useEffect(() => {
     refreshPendingCount();
@@ -41,7 +82,10 @@ export const useSync = () => {
   }, [refreshPendingCount]);
 
   useEffect(() => {
-    if (!isConnected) return;
+    if (!isConnected) {
+      setSyncStatus("idle");
+      return;
+    }
 
     runSyncIfDue();
 
@@ -62,5 +106,5 @@ export const useSync = () => {
     };
   }, [isConnected, runSyncIfDue]);
 
-  return { isConnected, pendingCount, refreshPendingCount };
+  return { isConnected, pendingCount, syncStatus, lastSyncAt, lastError, refreshPendingCount, runSyncIfDue };
 };
