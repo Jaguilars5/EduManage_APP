@@ -105,10 +105,32 @@ const studentNoteHandler: SyncHandler = {
   },
 };
 
+const enrollmentHandler: SyncHandler = {
+  sourceTable: "enrollment",
+  dbTable: "enrollments",
+  async handleDelete(_db, _recordUuid) {},
+  async handleUpsert(db, recordUuid, p) {
+    await db.runAsync(
+      `INSERT OR REPLACE INTO enrollments
+        (id, student_id, section_id, student_name, section_name, enrollment_status, uuid, sync_version)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      num(p.id),
+      num(p.student),
+      num(p.section),
+      String(p.student_name ?? ""),
+      String(p.section_name ?? ""),
+      String(p.enrollment_status ?? "ACT"),
+      recordUuid,
+      num(p.sync_version) ?? 0,
+    );
+  },
+};
+
 const handlers: SyncHandler[] = [
   attendanceHandler,
   conductIncidentHandler,
   studentNoteHandler,
+  enrollmentHandler,
 ];
 
 const handlerMap = new Map<string, SyncHandler>();

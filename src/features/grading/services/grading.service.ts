@@ -1,5 +1,6 @@
 import { gradingApi } from "./grading.api";
 import { gradingRepo } from "./grading.repository";
+import { enrollmentsRepo } from "../../../shared/database/repositories/enrollments.repo";
 import type {
   TeacherSubjectSection,
   Enrollment,
@@ -16,8 +17,13 @@ export const gradingService = {
     return gradingApi.fetchTssOptions(userId);
   },
 
-  async fetchEnrollments(sectionId: number): Promise<Enrollment[]> {
-    return gradingApi.fetchEnrollments(sectionId);
+  async fetchEnrollments(sectionId: number, isOnline: boolean): Promise<Enrollment[]> {
+    if (isOnline) {
+      const items = await gradingApi.fetchEnrollments(sectionId);
+      await enrollmentsRepo.cacheAll(items);
+      return items;
+    }
+    return enrollmentsRepo.getBySection(sectionId);
   },
 
   async fetchActivities(tssId: number): Promise<EvaluativeActivity[]> {

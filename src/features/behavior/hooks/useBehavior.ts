@@ -34,7 +34,7 @@ export const useBehavior = () => {
         store.setSelectedTss(subject);
         const sectionId = subject.subject_offering_section;
         if (sectionId) {
-          const enrollments = await behaviorService.fetchEnrollments(sectionId);
+          const enrollments = await behaviorService.fetchEnrollments(sectionId, isConnected);
           store.setEnrollments(enrollments);
         }
       }

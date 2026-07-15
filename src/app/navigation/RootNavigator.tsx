@@ -5,6 +5,7 @@ import { useAuthStore } from "../../features/auth/store/auth.store";
 import { useSessionStore } from "../../shared/store/session.store";
 import LoginScreen from "../../features/auth/screens/LoginScreen";
 import SubjectSelectScreen from "../../features/session/screens/SubjectSelectScreen";
+import SyncScreen from "../../features/sync/screens/SyncScreen";
 import TeacherTabs from "./TeacherTabs";
 import { useSync } from "../../features/sync/hooks/useSync";
 import { initializeApiClient } from "../../shared/services/api.client";
@@ -17,6 +18,7 @@ function SyncManager() {
 export default function RootNavigator() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isInitializing = useAuthStore((s) => s.isInitializing);
+  const initialSyncDone = useAuthStore((s) => s.initialSyncDone);
   const selectedSubject = useSessionStore((s) => s.selectedSubject);
 
   useEffect(() => {
@@ -33,6 +35,7 @@ export default function RootNavigator() {
 
   function renderContent() {
     if (!isAuthenticated) return <LoginScreen />;
+    if (!initialSyncDone) return <SyncScreen />;
     if (!selectedSubject) return <SubjectSelectScreen />;
     return (
       <>

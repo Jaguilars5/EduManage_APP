@@ -1,10 +1,13 @@
 import { tssApi } from "../api/teacherSubjectSections.api";
 import { periodsApi } from "../api/academicPeriods.api";
+import { enrollmentsApi } from "../api/enrollments.api";
 import { tssRepo } from "../database/repositories/teacherSubjectSections.repo";
 import { periodsRepo } from "../database/repositories/academicPeriods.repo";
+import { enrollmentsRepo } from "../database/repositories/enrollments.repo";
 import type {
   TeacherSubjectSection,
   AcademicPeriod,
+  Enrollment,
 } from "../types/attendance.types";
 
 export const sessionService = {
@@ -29,6 +32,26 @@ export const sessionService = {
     }
 
     return periodsRepo.getAll();
+  },
+
+  async fetchAllEnrollments(
+    subjects: TeacherSubjectSection[],
+  ): Promise<Enrollment[]> {
+    const sectionIds = [
+      ...new Set(
+        subjects
+          .map((s) => s.subject_offering_section)
+          .filter((id): id is number => id != null),
+      ),
+    ];
+    if (sectionIds.length === 0) return [];
+
+    const results = await Promise.all(
+      sectionIds.map((sid) => enrollmentsApi.fetchBySection(sid)),
+    );
+    const all = results.flat();
+    await enrollmentsRepo.cacheAll(all);
+    return all;
   },
 };
 

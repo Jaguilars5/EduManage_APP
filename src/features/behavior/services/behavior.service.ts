@@ -1,5 +1,6 @@
 import { behaviorApi } from "./behavior.api";
 import { behaviorRepo } from "./behavior.repository";
+import { enrollmentsRepo } from "../../../shared/database/repositories/enrollments.repo";
 import type {
   TeacherSubjectSection,
   Enrollment,
@@ -51,8 +52,13 @@ export const behaviorService = {
     return behaviorApi.fetchTssOptions(userId);
   },
 
-  async fetchEnrollments(sectionId: number): Promise<Enrollment[]> {
-    return behaviorApi.fetchEnrollments(sectionId);
+  async fetchEnrollments(sectionId: number, isOnline: boolean): Promise<Enrollment[]> {
+    if (isOnline) {
+      const items = await behaviorApi.fetchEnrollments(sectionId);
+      await enrollmentsRepo.cacheAll(items);
+      return items;
+    }
+    return enrollmentsRepo.getBySection(sectionId);
   },
 
   async fetchAcademicPeriods(): Promise<AcademicPeriod[]> {

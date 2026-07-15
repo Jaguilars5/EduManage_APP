@@ -44,7 +44,7 @@ export function useGrading() {
       if (!sectionId) return;
       const [activities, enrollments] = await Promise.all([
         gradingService.fetchActivities(tss.id),
-        gradingService.fetchEnrollments(sectionId),
+        gradingService.fetchEnrollments(sectionId, isConnected),
       ]);
       store.setActivities(activities);
       store.setEnrollments(enrollments);
