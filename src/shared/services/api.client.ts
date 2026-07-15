@@ -1,21 +1,39 @@
 import axios from "axios";
 import { getTokenManager } from "./token.service";
 import { API_TIMEOUT } from "../../constants/index";
+import { getCustomApiUrl, setCustomApiUrl, clearCustomApiUrl } from "./api-url.service";
 
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL;
-if (!API_BASE_URL) {
-  throw new Error(
-    "EXPO_PUBLIC_API_URL environment variable is not set. Create a .env file with EXPO_PUBLIC_API_URL=http://<your-backend>:8000",
-  );
-}
+export const DEFAULT_BASE_URL =
+  process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:8000";
 
 const apiClient = axios.create({
-  baseURL: API_BASE_URL,
+  baseURL: DEFAULT_BASE_URL,
   timeout: API_TIMEOUT,
   headers: {
     "Content-Type": "application/json",
   },
 });
+
+export async function initializeApiClient(): Promise<void> {
+  try {
+    const customUrl = await getCustomApiUrl();
+    if (customUrl) {
+      apiClient.defaults.baseURL = customUrl;
+    }
+  } catch {
+    // Silently ignore — we keep the default URL
+  }
+}
+
+export async function updateApiBaseUrl(url: string): Promise<void> {
+  apiClient.defaults.baseURL = url;
+  await setCustomApiUrl(url);
+}
+
+export async function resetApiBaseUrlToDefault(): Promise<void> {
+  apiClient.defaults.baseURL = DEFAULT_BASE_URL;
+  await clearCustomApiUrl();
+}
 
 apiClient.interceptors.request.use(
   async (config) => {

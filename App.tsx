@@ -11,13 +11,6 @@ import { useNetworkStore } from "./src/shared/services/network.service";
 import { useAuthStore } from "./src/features/auth/store/auth.store";
 import { getTokenManager } from "./src/shared/services/token.service";
 import { authService } from "./src/features/auth/services/auth.service";
-import { useSync } from "./src/features/sync/hooks/useSync";
-
-function SyncManager() {
-  useSync();
-  return null;
-}
-
 export default function App() {
   const { setUser, setInitializing } = useAuthStore();
   const [dbReady, setDbReady] = useState(false);
@@ -67,10 +60,7 @@ export default function App() {
             <ActivityIndicator size="large" color="#2563EB" />
           </View>
         ) : (
-          <>
-            <SyncManager />
-            <RootNavigator />
-          </>
+          <RootNavigator />
         )}
         <Toast />
       </SafeAreaProvider>

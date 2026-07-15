@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useCallback } from "react";
 import {
   View,
   Text,
@@ -8,11 +8,36 @@ import {
 } from "react-native";
 import { LogIn } from "lucide-react-native";
 import { useAuth } from "../hooks/useAuth";
+import SettingsModal from "../../settings/components/SettingsModal";
+
+const TAP_THRESHOLD = 7;
+const TAP_RESET_MS = 3000;
 
 export default function LoginScreen() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const { login, isLoading, error } = useAuth();
+  const [showSettings, setShowSettings] = useState(false);
+  const tapCountRef = useRef(0);
+  const tapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleTitleTap = useCallback(() => {
+    tapCountRef.current += 1;
+
+    if (tapTimerRef.current) {
+      clearTimeout(tapTimerRef.current);
+    }
+
+    if (tapCountRef.current >= TAP_THRESHOLD) {
+      tapCountRef.current = 0;
+      setShowSettings(true);
+      return;
+    }
+
+    tapTimerRef.current = setTimeout(() => {
+      tapCountRef.current = 0;
+    }, TAP_RESET_MS);
+  }, []);
 
   async function handleLogin() {
     if (!username || !password) return;
@@ -26,9 +51,11 @@ export default function LoginScreen() {
   return (
     <View className="flex-1 justify-center px-6 bg-white">
       <View className="mb-12">
-        <Text className="text-3xl font-bold text-gray-900 text-center">
-          Docente App
-        </Text>
+        <TouchableOpacity onPress={handleTitleTap} activeOpacity={1}>
+          <Text className="text-3xl font-bold text-gray-900 text-center">
+            Docente App
+          </Text>
+        </TouchableOpacity>
         <Text className="text-gray-500 text-center mt-2">
           Asistencia, calificaciones y conducta
         </Text>
@@ -80,6 +107,10 @@ export default function LoginScreen() {
           )}
         </TouchableOpacity>
       </View>
+      <SettingsModal
+        visible={showSettings}
+        onClose={() => setShowSettings(false)}
+      />
     </View>
   );
 }
