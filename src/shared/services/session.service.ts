@@ -18,7 +18,7 @@ export const sessionService = {
       return items;
     }
 
-    return tssRepo.getAllActive();
+    return tssRepo.getAllActive(userId);
   },
 
   async fetchAcademicPeriods(isOnline: boolean): Promise<AcademicPeriod[]> {

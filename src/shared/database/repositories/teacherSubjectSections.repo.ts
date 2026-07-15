@@ -20,19 +20,32 @@ export const tssRepo = {
     }
   },
 
-  async getAllActive(): Promise<TeacherSubjectSection[]> {
+  async getAllActive(userId?: number): Promise<TeacherSubjectSection[]> {
     const db = getDb();
-    const rows = (await db.getAllAsync(
-      "SELECT * FROM teacher_subject_sections WHERE is_active = 1",
-    )) as Array<{
-      id: number;
-      user_id: number;
-      subject_offering_id: number;
-      subject_offering_name: string;
-      subject_offering_section: number | null;
-      subject_offering_section_name: string | null;
-      is_active: number;
-    }>;
+    const rows = userId
+      ? ((await db.getAllAsync(
+          "SELECT * FROM teacher_subject_sections WHERE is_active = 1 AND user_id = ?",
+          userId,
+        )) as Array<{
+          id: number;
+          user_id: number;
+          subject_offering_id: number;
+          subject_offering_name: string;
+          subject_offering_section: number | null;
+          subject_offering_section_name: string | null;
+          is_active: number;
+        }>)
+      : ((await db.getAllAsync(
+          "SELECT * FROM teacher_subject_sections WHERE is_active = 1",
+        )) as Array<{
+          id: number;
+          user_id: number;
+          subject_offering_id: number;
+          subject_offering_name: string;
+          subject_offering_section: number | null;
+          subject_offering_section_name: string | null;
+          is_active: number;
+        }>);
 
     return rows.map((t) => ({
       id: t.id,
