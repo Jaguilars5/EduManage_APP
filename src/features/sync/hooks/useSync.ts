@@ -33,9 +33,9 @@ export const useSync = () => {
     setPendingCount(await countAllPending());
   }, []);
 
-  const runSyncIfDue = useCallback(async () => {
+  const runSyncIfDue = useCallback(async (force = false) => {
     const now = Date.now();
-    if (now - lastSyncAtRef.current < MIN_SYNC_GAP_MS) return;
+    if (!force && now - lastSyncAtRef.current < MIN_SYNC_GAP_MS) return;
     lastSyncAtRef.current = now;
     setSyncStatus("syncing");
     const result = await syncService.fullSync();

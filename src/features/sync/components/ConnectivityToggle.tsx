@@ -67,7 +67,7 @@ export default function ConnectivityToggle() {
       text2: "Sincronizando cambios pendientes.",
     });
     try {
-      await runSyncIfDue();
+      await runSyncIfDue(true);
     } finally {
       await refreshPendingCount();
       setLocalSyncing(false);

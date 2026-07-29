@@ -1,10 +1,50 @@
 import axios from "axios";
+import { NativeModules, Platform } from "react-native";
 import { getTokenManager } from "./token.service";
 import { API_TIMEOUT } from "../../constants/index";
 import { getCustomApiUrl, setCustomApiUrl, clearCustomApiUrl } from "./api-url.service";
 
+const BACKEND_PORT = "8000";
+const AUTH_ENDPOINTS_WITHOUT_REFRESH = new Set([
+  "/api/iam/login/",
+  "/api/iam/refresh/",
+]);
+
+function getDevServerUrl(): string | undefined {
+  if (Platform.OS === "web" && typeof window !== "undefined") {
+    return window.location.origin;
+  }
+
+  const sourceCode = NativeModules.SourceCode as
+    | { scriptURL?: string }
+    | undefined;
+
+  return sourceCode?.scriptURL;
+}
+
+function resolveDefaultBaseUrl(): string {
+  const configuredUrl = process.env.EXPO_PUBLIC_API_URL;
+  if (configuredUrl) return configuredUrl;
+
+  const devServerUrl = getDevServerUrl();
+  if (devServerUrl) {
+    try {
+      const url = new URL(devServerUrl);
+      url.port = BACKEND_PORT;
+      url.pathname = "";
+      url.search = "";
+      url.hash = "";
+      return url.toString().replace(/\/$/, "");
+    } catch {
+      // Keep the static fallback below.
+    }
+  }
+
+  return "http://localhost:8000";
+}
+
 export const DEFAULT_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:8000";
+  resolveDefaultBaseUrl();
 
 const apiClient = axios.create({
   baseURL: DEFAULT_BASE_URL,
@@ -63,6 +103,34 @@ function processQueue(error: unknown, token: string | null) {
   failedQueue = [];
 }
 
+function shouldSkipTokenRefresh(url?: string): boolean {
+  if (!url) return false;
+  return Array.from(AUTH_ENDPOINTS_WITHOUT_REFRESH).some((endpoint) =>
+    url.endsWith(endpoint),
+  );
+}
+
+export function getApiErrorMessage(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    const data = error.response?.data as
+      | { msg?: string; detail?: string; data?: { detail?: string } }
+      | undefined;
+
+    return (
+      data?.msg ??
+      data?.detail ??
+      data?.data?.detail ??
+      error.message
+    );
+  }
+
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  return "Ocurrio un error inesperado";
+}
+
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
@@ -72,7 +140,11 @@ apiClient.interceptors.response.use(
     }
     const originalRequest = error.config;
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    if (
+      error.response?.status === 401 &&
+      !originalRequest._retry &&
+      !shouldSkipTokenRefresh(originalRequest.url)
+    ) {
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           failedQueue.push({

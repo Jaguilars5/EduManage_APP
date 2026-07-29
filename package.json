@@ -40,9 +40,9 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "start": "set EXPO_EDITOR=cursor&& expo start",
-    "android": "set EXPO_EDITOR=cursor&& expo start --android",
-    "ios": "set EXPO_EDITOR=cursor&& expo start --ios",
+    "start": "set EXPO_EDITOR=cursor&& expo start --host lan --port 8081",
+    "android": "set EXPO_EDITOR=cursor&& expo start --android --host lan --port 8081",
+    "ios": "set EXPO_EDITOR=cursor&& expo start --ios --host lan --port 8081",
     "web": "set EXPO_EDITOR=cursor&& expo start --web"
   },
   "private": true

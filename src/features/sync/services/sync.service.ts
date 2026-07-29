@@ -22,6 +22,7 @@ const REPLICATE_PULL_SOURCES = new Set(["conduct_incident", "student_note"]);
 
 let lastPullTimestamp: string | null = null;
 let isSyncing = false;
+let activeFullSync: Promise<{ success: boolean; error?: string }> | null = null;
 
 function sq(v: unknown): string {
   if (v === null || v === undefined) return "NULL";
@@ -184,6 +185,79 @@ async function reconcilePendingAttendance(): Promise<void> {
   }
 }
 
+async function reconcileSyncedQueueItems(): Promise<void> {
+  const db = getDb();
+  try {
+    const rows = await db.getAllAsync<{
+      id: number;
+      source_table: string;
+      record_uuid: string;
+    }>(
+      `SELECT id, source_table, record_uuid
+       FROM sync_queue
+       WHERE status = 'pending'`,
+    );
+
+    const batch: string[] = [];
+    for (const row of rows) {
+      const handler = getHandler(row.source_table);
+      if (!handler?.dbTable) continue;
+
+      const local = await db.getFirstAsync<{ sync_status: string }>(
+        `SELECT sync_status FROM ${handler.dbTable} WHERE uuid = ?`,
+        row.record_uuid,
+      );
+
+      if (local && local.sync_status !== "pending") {
+        batch.push(
+          `UPDATE sync_queue SET status = 'synced', attempts = 0 WHERE id = ${sq(row.id)};`,
+        );
+      }
+    }
+
+    await execStatements(batch);
+  } catch (err) {
+    syncError("reconciliacion de cola local", err);
+  }
+}
+
+async function countAllPendingLocal(): Promise<number> {
+  const db = getDb();
+  const queueCount = await queueService.countPending();
+  const attendance = await db.getFirstAsync<{ count: number }>(
+    "SELECT COUNT(*) as count FROM attendance WHERE sync_status = 'pending'",
+  );
+  const conduct = await db.getFirstAsync<{ count: number }>(
+    "SELECT COUNT(*) as count FROM conduct_incidents WHERE sync_status = 'pending'",
+  );
+  const grading = await db.getFirstAsync<{ count: number }>(
+    "SELECT COUNT(*) as count FROM student_notes WHERE sync_status = 'pending'",
+  );
+
+  return (
+    queueCount +
+    (attendance?.count ?? 0) +
+    (conduct?.count ?? 0) +
+    (grading?.count ?? 0)
+  );
+}
+
+async function pushDirtyUntilStable(
+  countDirty: () => Promise<number>,
+  pushDirty: () => Promise<unknown>,
+): Promise<void> {
+  for (let attempt = 0; attempt < PUSH_RETRY_ATTEMPTS; attempt++) {
+    const before = await countDirty();
+    if (before === 0) return;
+
+    await pushDirty();
+    await reconcileSyncedQueueItems();
+
+    const after = await countDirty();
+    if (after === 0 || after >= before) return;
+  }
+}
+
 export const syncService = {
   async saveSyncTimestamp(): Promise<void> {
     const db = getDb();
@@ -214,6 +288,7 @@ export const syncService = {
 
   async pushChanges(): Promise<{ success: boolean; error?: string }> {
     await reconcilePendingAttendance();
+    await reconcileSyncedQueueItems();
 
     const pending = await queueService.getPending();
     if (pending.length === 0) return { success: true };
@@ -236,6 +311,13 @@ export const syncService = {
     } catch (error) {
       syncError("push de cola falló (red o servidor)", error);
       return { success: false, error: "Error de conexión al sincronizar" };
+    }
+
+    if (results.length < pending.length) {
+      return {
+        success: false,
+        error: "El servidor no confirmo todos los cambios pendientes",
+      };
     }
 
     const batch: string[] = [];
@@ -280,6 +362,7 @@ export const syncService = {
         );
       }
     }
+    await reconcileSyncedQueueItems();
     return { success: !hasError };
   },
 
@@ -397,12 +480,26 @@ export const syncService = {
   },
 
   async fullSync(): Promise<{ success: boolean; error?: string }> {
-    if (isSyncing) return { success: true };
-    isSyncing = true;
-    try {
-      await attendanceReplicateService.pushDirtyDocuments();
-      await conductReplicateService.pushDirtyDocuments();
-      await gradingReplicateService.pushDirtyDocuments();
+    if (activeFullSync) return activeFullSync;
+
+    activeFullSync = (async () => {
+      if (isSyncing) return { success: true };
+      isSyncing = true;
+
+      try {
+        await pushDirtyUntilStable(
+          () => attendanceReplicateService.countDirty(),
+          () => attendanceReplicateService.pushDirtyDocuments(),
+        );
+        await pushDirtyUntilStable(
+          () => conductReplicateService.countDirty(),
+          () => conductReplicateService.pushDirtyDocuments(),
+        );
+        await pushDirtyUntilStable(
+          () => gradingReplicateService.countDirty(),
+          () => gradingReplicateService.pushDirtyDocuments(),
+        );
+        await reconcileSyncedQueueItems();
 
       const firstPush = await this.pushChanges();
       if (!firstPush.success) {
@@ -420,6 +517,16 @@ export const syncService = {
       }
 
       await this.pullChanges();
+      await reconcileSyncedQueueItems();
+
+      const remaining = await countAllPendingLocal();
+      if (remaining > 0) {
+        return {
+          success: false,
+          error: `Quedaron ${remaining} cambios pendientes por sincronizar`,
+        };
+      }
+
       await this.saveSyncTimestamp();
       return { success: true };
     } catch (error) {
@@ -428,6 +535,11 @@ export const syncService = {
       return { success: false, error: msg };
     } finally {
       isSyncing = false;
+      activeFullSync = null;
     }
+
+    })();
+
+    return activeFullSync;
   },
 };
