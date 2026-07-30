@@ -26,7 +26,7 @@ function mapSessionStudent(
     absenceTypeId: absenceId,
     originalAbsenceTypeId: absenceId,
     observation: att?.observation ?? "",
-    syncVersion: att?.sync_version ?? 1,
+    syncVersion: att?.sync_version ?? 0,
   };
 }
 
@@ -82,7 +82,6 @@ export const attendanceService = {
       );
       if (!session) return [];
 
-      await attendanceRepo.clearStaleLocalPending(tssId, periodId, date, classScheduleId);
       await attendanceRepo.cacheAttendanceSession(session, tssId, periodId, sectionId);
 
       const students = session.students

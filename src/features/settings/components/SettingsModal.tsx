@@ -9,13 +9,17 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  Alert,
 } from "react-native";
-import { X, Server, RotateCcw } from "lucide-react-native";
+import { X, Server, RotateCcw, Trash2 } from "lucide-react-native";
 import apiClient, {
   DEFAULT_BASE_URL,
   updateApiBaseUrl,
   resetApiBaseUrlToDefault,
 } from "../../../shared/services/api.client";
+import { resetDatabase } from "../../../shared/database/database";
+import { getTokenManager } from "../../../shared/services/token.service";
+import { useAuthStore } from "../../../features/auth/store/auth.store";
 
 interface Props {
   visible: boolean;
@@ -85,6 +89,33 @@ export default function SettingsModal({ visible, onClose }: Props) {
     } finally {
       setSaving(false);
     }
+  }
+
+  function handleResetDatabase() {
+    Alert.alert(
+      "Restablecer datos locales",
+      "Se borrarán todos los datos almacenados en el dispositivo (asistencias, notas, horarios, etc.) y se cerrará tu sesión. Deberás iniciar sesión de nuevo y sincronizar desde el servidor.\n\n¿Estás seguro?",
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Restablecer",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await resetDatabase();
+              await getTokenManager().clearTokens();
+              useAuthStore.getState().logout();
+              onClose();
+            } catch (err) {
+              setFeedback({
+                type: "error",
+                message: `Error al restablecer: ${err instanceof Error ? err.message : "desconocido"}`,
+              });
+            }
+          },
+        },
+      ],
+    );
   }
 
   return (
@@ -180,6 +211,22 @@ export default function SettingsModal({ visible, onClose }: Props) {
                 )}
               </TouchableOpacity>
             </View>
+
+            <View className="my-4 h-px bg-gray-200" />
+
+            <Text className="mb-3 text-sm font-bold text-gray-900">
+              Datos locales
+            </Text>
+            <TouchableOpacity
+              className="flex-row items-center justify-center gap-2 rounded-lg border border-red-300 px-4 py-2"
+              onPress={handleResetDatabase}
+              disabled={saving}
+            >
+              <Trash2 size={16} color="#DC2626" />
+              <Text className="text-sm font-semibold text-red-600">
+                Restablecer datos locales
+              </Text>
+            </TouchableOpacity>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

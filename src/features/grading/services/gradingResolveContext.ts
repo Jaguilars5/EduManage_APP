@@ -81,13 +81,19 @@ export async function resolveOfflineGradingContext(
     grades_locked?: number;
   }>("SELECT id, name, start_date, end_date, grades_locked FROM academic_periods");
 
-  const dueDate = activity.due_date;
+  const dueDate = (activity.due_date ?? "").slice(0, 10);
+  const today = new Date().toISOString().slice(0, 10);
   const matched =
-    periods.find((p) => p.start_date <= dueDate && p.end_date >= dueDate) ??
-    periods.find((p) => {
-      const today = new Date().toISOString().slice(0, 10);
-      return p.start_date <= today && p.end_date >= today;
-    });
+    periods.find(
+      (p) =>
+        p.start_date.slice(0, 10) <= dueDate &&
+        p.end_date.slice(0, 10) >= dueDate,
+    ) ??
+    periods.find(
+      (p) =>
+        p.start_date.slice(0, 10) <= today &&
+        p.end_date.slice(0, 10) >= today,
+    );
 
   if (!matched) {
     throw new Error(

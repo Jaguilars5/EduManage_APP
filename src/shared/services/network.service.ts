@@ -16,16 +16,17 @@ function notifyReconnect(prev: boolean, next: boolean) {
   eventBus.emit(NETWORK_RECONNECT_EVENT);
 }
 
+NetInfo.addEventListener((state) => {
+  const store = useNetworkStore.getState();
+  const realConnected = state.isConnected ?? false;
+  const prevEffective = store.isConnected;
+  const effective = realConnected && !store.manualOffline;
+
+  useNetworkStore.setState({ realConnected, isConnected: effective });
+  notifyReconnect(prevEffective, effective);
+});
+
 export const useNetworkStore = create<NetworkState>((set, get) => {
-  NetInfo.addEventListener((state) => {
-    const realConnected = state.isConnected ?? false;
-    const prevEffective = get().isConnected;
-    const effective = realConnected && !get().manualOffline;
-
-    set({ realConnected, isConnected: effective });
-    notifyReconnect(prevEffective, effective);
-  });
-
   return {
     isConnected: true,
     realConnected: true,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -40,7 +40,18 @@ export default function ExtendDueDateModal({
     }
   }, [visible, gradingContext.dueDate]);
 
-  const canSubmit = !!dueDate.trim() && !!reason.trim() && !saving;
+  const dateErrorMsg = useMemo(() => {
+    const trimmed = dueDate.trim();
+    if (!trimmed) return "La fecha es requerida";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return "Formato inválido (AAAA-MM-DD)";
+    const d = new Date(trimmed + "T12:00:00");
+    if (isNaN(d.getTime())) return "Fecha inválida";
+    if (trimmed < gradingContext.periodStartDate) return "La fecha es anterior al inicio del período";
+    if (trimmed > gradingContext.periodEndDate) return "La fecha excede el fin del período";
+    return null;
+  }, [dueDate, gradingContext.periodStartDate, gradingContext.periodEndDate]);
+
+  const canSubmit = !dateErrorMsg && !!reason.trim() && !saving;
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
@@ -78,13 +89,18 @@ export default function ExtendDueDateModal({
               Nueva fecha de entrega (AAAA-MM-DD)
             </Text>
             <TextInput
-              className="mb-4 rounded-lg border border-gray-300 px-3 py-2 text-sm"
+              className={`mb-1 rounded-lg border px-3 py-2 text-sm ${
+                dateErrorMsg && dueDate.trim() ? "border-red-400" : "border-gray-300"
+              }`}
               value={dueDate}
               onChangeText={setDueDate}
               placeholder="2026-07-15"
               autoCapitalize="none"
               editable={!saving}
             />
+            {dateErrorMsg && dueDate.trim() ? (
+              <Text className="mb-3 text-xs text-red-500">{dateErrorMsg}</Text>
+            ) : null}
 
             <Text className="mb-1 text-sm font-medium text-gray-700">
               Motivo del cambio

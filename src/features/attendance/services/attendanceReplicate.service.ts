@@ -196,10 +196,12 @@ export const attendanceReplicateService = {
 
     if (options?.requireApplied) {
       if (rejected.length > 0) {
-        throw new Error(rejected[0].message);
+        const msgs = rejected.map((r) => r.message).join("; ");
+        throw new Error(`${rejected.length} registro(s) rechazado(s): ${msgs}`);
       }
       if (conflicts.length > 0) {
-        throw new Error(conflicts[0].message);
+        const msgs = conflicts.map((c) => c.message).join("; ");
+        throw new Error(`${conflicts.length} conflicto(s): ${msgs}`);
       }
       if (rows.length > 0 && applied === 0) {
         throw new Error("El servidor no aplicó los cambios de asistencia.");

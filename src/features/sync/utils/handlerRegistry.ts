@@ -4,13 +4,6 @@ function num(v: unknown): number | null {
   return v === null || v === undefined ? null : Number(v);
 }
 
-function sq(v: unknown): string {
-  if (v === null || v === undefined) return "NULL";
-  if (typeof v === "number") return String(v);
-  const s = String(v);
-  return `'${s.replace(/'/g, "''")}'`;
-}
-
 export interface SyncHandler {
   sourceTable: string;
   dbTable: string;
@@ -35,8 +28,8 @@ const attendanceHandler: SyncHandler = {
       `INSERT OR REPLACE INTO attendance
         (uuid, enrollment_id, teacher_subject_section_id, academic_period_id,
          attendance_status_id, absence_type_id, attendance_date, observation,
-         sync_version, sync_status, device_origin, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', 'server', datetime('now'))`,
+         class_schedule_id, sync_version, sync_status, device_origin, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', 'server', datetime('now'))`,
       recordUuid,
       num(p.enrollment_id ?? p.enrollment),
       num(p.teacher_subject_section_id ?? p.teacher_subject_section),
@@ -45,6 +38,7 @@ const attendanceHandler: SyncHandler = {
       num(p.absence_type_id ?? p.absence_type),
       (p.attendance_date as string) ?? null,
       (p.observation as string) ?? "",
+      num(p.class_schedule_id),
       num(p.sync_version) ?? 1,
     );
   },
@@ -108,7 +102,9 @@ const studentNoteHandler: SyncHandler = {
 const enrollmentHandler: SyncHandler = {
   sourceTable: "enrollment",
   dbTable: "enrollments",
-  async handleDelete(_db, _recordUuid) {},
+  async handleDelete(db, recordUuid) {
+    await db.runAsync("DELETE FROM enrollments WHERE uuid = ?", recordUuid);
+  },
   async handleUpsert(db, recordUuid, p) {
     await db.runAsync(
       `INSERT OR REPLACE INTO enrollments

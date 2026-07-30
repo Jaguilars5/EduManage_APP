@@ -129,7 +129,7 @@ export const gradingRepo = {
 
     await this.syncNotesToLocal(roster, activityId);
 
-    const maxScore = payload.evaluative_activity.max_score
+    const maxScore = payload.evaluative_activity.max_score != null
       ? Number(payload.evaluative_activity.max_score)
       : null;
 
@@ -144,7 +144,7 @@ export const gradingRepo = {
     const gradingContext = await resolveOfflineGradingContext(activity);
     const existingNotes = await this.fetchExistingNotesOffline(activityId);
     const roster = this.buildRoster(enrollments, existingNotes);
-    const maxScore = activity.max_score ? Number(activity.max_score) : null;
+    const maxScore = activity.max_score != null ? Number(activity.max_score) : null;
     return { roster, gradingContext, maxScore };
   },
 
@@ -154,7 +154,6 @@ export const gradingRepo = {
   ): Promise<void> {
     const db = getDb();
     for (const record of roster) {
-      if (record.noteId == null) continue;
       const local = await db.getFirstAsync<{ sync_status: string }>(
         "SELECT sync_status FROM student_notes WHERE uuid = ?",
         record.noteUuid,
@@ -167,7 +166,7 @@ export const gradingRepo = {
            teacher_observation, sync_version, sync_status, device_origin, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'synced', 'server', datetime('now'))`,
         record.noteUuid,
-        record.noteId,
+        record.noteId ?? null,
         record.enrollmentId,
         activityId,
         record.numericScore,

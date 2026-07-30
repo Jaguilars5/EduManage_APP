@@ -1,7 +1,6 @@
 import { getDb } from "../../../shared/database/database";
 import { SYNC_BATCH_SIZE } from "../../../constants/index";
 import { SyncOperation, SyncQueueItem } from "../../../shared/types/sync.types";
-import { createHash } from "../../../shared/utils/crypto";
 
 export const queueService = {
   async enqueue(
@@ -16,9 +15,7 @@ export const queueService = {
       payload?.sync_version != null
         ? String(payload.sync_version)
         : Date.now().toString();
-    const idempotencyKey = createHash(
-      `${sourceTable}:${recordUuid}:${operation}:${changeVersion}`,
-    );
+    const idempotencyKey = `${sourceTable}:${recordUuid}:${operation}:${changeVersion}`;
 
     const existing = await db.getFirstAsync<{ id: number; status: string }>(
       "SELECT id, status FROM sync_queue WHERE idempotency_key = ?",
@@ -27,6 +24,7 @@ export const queueService = {
 
     if (existing?.status === "synced") return;
     if (existing?.status === "error") return;
+    if (existing?.status === "processing") return;
 
     await db.runAsync(
       `INSERT OR REPLACE INTO sync_queue 
@@ -43,7 +41,8 @@ export const queueService = {
   async getPending(): Promise<SyncQueueItem[]> {
     const db = getDb();
     const rows = await db.getAllAsync<SyncQueueItem>(
-      `SELECT * FROM sync_queue WHERE status = 'pending' ORDER BY created_at ASC LIMIT ${SYNC_BATCH_SIZE}`,
+      `SELECT * FROM sync_queue WHERE status = 'pending' ORDER BY created_at ASC LIMIT ?`,
+      SYNC_BATCH_SIZE,
     );
     return rows;
   },
@@ -61,18 +60,6 @@ export const queueService = {
     await db.runAsync(
       `UPDATE sync_queue SET attempts = attempts + 1, updated_at = datetime('now') WHERE id = ?`,
       id,
-    );
-  },
-
-  async markSyncedByRecordUuid(
-    sourceTable: string,
-    recordUuid: string,
-  ): Promise<void> {
-    const db = getDb();
-    await db.runAsync(
-      "UPDATE sync_queue SET status = 'synced', attempts = 0 WHERE source_table = ? AND record_uuid = ?",
-      sourceTable,
-      recordUuid,
     );
   },
 

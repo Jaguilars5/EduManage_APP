@@ -2,6 +2,7 @@ import apiClient from "../../../shared/services/api.client";
 import { getDb } from "../../../shared/database/database";
 import { queueService } from "./queue.service";
 import { getHandler } from "../utils/handlerRegistry";
+import { sq } from "../../../shared/utils/sql";
 import { attendanceReplicateService } from "../../attendance/services/attendanceReplicate.service";
 import { conductReplicateService } from "../../behavior/services/conductReplicate.service";
 import { gradingReplicateService } from "../../grading/services/gradingReplicate.service";
@@ -21,20 +22,13 @@ const PUSH_RETRY_DELAY_MS = 1500;
 const REPLICATE_PULL_SOURCES = new Set(["conduct_incident", "student_note"]);
 
 let lastPullTimestamp: string | null = null;
-let isSyncing = false;
 let activeFullSync: Promise<{ success: boolean; error?: string }> | null = null;
-
-function sq(v: unknown): string {
-  if (v === null || v === undefined) return "NULL";
-  if (typeof v === "number") return String(v);
-  return `'${String(v).replace(/'/g, "''")}'`;
-}
 
 function captureDb(statements: string[]) {
   return {
     runAsync: (sql: string, ...params: unknown[]) => {
       let idx = 0;
-      const formatted = sql.replace(/\?/g, () => sq(params[idx++]));
+      const formatted = sql.replace(/\?/g, () => params.length > idx ? sq(params[idx++]) : "NULL");
       statements.push(formatted.endsWith(";") ? formatted : `${formatted};`);
       return Promise.resolve({} as any);
     },
@@ -78,7 +72,6 @@ async function saveLastPullTimestamp(ts: string): Promise<void> {
     lastPullTimestamp = ts;
   } catch (err) {
     console.warn("Failed to persist last pull timestamp:", err);
-    lastPullTimestamp = ts;
   }
 }
 
@@ -128,9 +121,9 @@ function markQueueAndRecordSynced(
     `UPDATE sync_queue SET status = 'synced', attempts = 0 WHERE id = ${sq(item.id)};`,
   );
   const handler = getHandler(item.source_table);
-  const tbl = handler?.dbTable ?? "attendance";
+  if (!handler?.dbTable) return;
   batch.push(
-    `UPDATE ${tbl} SET sync_status = 'synced', updated_at = datetime('now') WHERE uuid = ${sq(recordUuid)};`,
+    `UPDATE ${handler.dbTable} SET sync_status = 'synced', updated_at = datetime('now') WHERE uuid = ${sq(recordUuid)};`,
   );
 }
 
@@ -294,12 +287,20 @@ export const syncService = {
     if (pending.length === 0) return { success: true };
 
     const batchId = generateUUID();
-    const operations = pending.map((item) => ({
-      source_table: item.source_table,
-      operation: item.operation,
-      record_uuid: item.record_uuid,
-      payload: JSON.parse(item.payload),
-    }));
+    const operations: { source_table: string; operation: string; record_uuid: string; payload: Record<string, unknown> }[] = [];
+    for (const item of pending) {
+      try {
+        operations.push({
+          source_table: item.source_table,
+          operation: item.operation,
+          record_uuid: item.record_uuid,
+          payload: JSON.parse(item.payload),
+        });
+      } catch {
+        syncError("payload inválido en queue", item.payload);
+      }
+    }
+    if (operations.length === 0) return { success: true };
 
     let results: SyncPushResponse["results"];
     try {
@@ -320,12 +321,12 @@ export const syncService = {
       };
     }
 
+    const pendingMap = new Map(pending.map((p) => [p.record_uuid, p]));
     const batch: string[] = [];
     let hasError = false;
 
-    for (let i = 0; i < results.length; i++) {
-      const result = results[i];
-      const item = pending[i];
+    for (const result of results) {
+      const item = pendingMap.get(result.record_uuid);
       if (!item || item.id === undefined) continue;
 
       const payload = JSON.parse(item.payload) as Record<string, unknown>;
@@ -343,7 +344,7 @@ export const syncService = {
           markQueueAndRecordSynced(batch, item, result.record_uuid);
         }
       } else if (result.status === "QUEUED") {
-        markQueueAndRecordSynced(batch, item, result.record_uuid);
+        continue;
       } else {
         hasError = true;
         batch.push(
@@ -360,6 +361,7 @@ export const syncService = {
           "push aceptado por servidor pero falló guardar estado local (SQLite)",
           error,
         );
+        hasError = true;
       }
     }
     await reconcileSyncedQueueItems();
@@ -483,9 +485,6 @@ export const syncService = {
     if (activeFullSync) return activeFullSync;
 
     activeFullSync = (async () => {
-      if (isSyncing) return { success: true };
-      isSyncing = true;
-
       try {
         await pushDirtyUntilStable(
           () => attendanceReplicateService.countDirty(),
@@ -534,7 +533,6 @@ export const syncService = {
       syncError("fullSync", error);
       return { success: false, error: msg };
     } finally {
-      isSyncing = false;
       activeFullSync = null;
     }
 

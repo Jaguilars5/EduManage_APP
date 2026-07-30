@@ -45,11 +45,11 @@ export default function AttendanceSelectScreen() {
 
   useEffect(() => {
     loadOptions();
-  }, []);
+  }, [loadOptions]);
 
   useEffect(() => {
     if (selectedTss) loadSchedules(selectedTss.id);
-  }, [selectedTss?.id]);
+  }, [selectedTss]);
 
   const allowedDays = useMemo(
     () => [...new Set(classSchedules.map((s) => s.day_of_week))],
@@ -76,14 +76,14 @@ export default function AttendanceSelectScreen() {
     if (isoDay === null) return [];
     return classSchedules
       .filter((s) => s.day_of_week === isoDay)
-      .sort((a, b) => a.start_time.localeCompare(b.start_time));
+      .sort((a, b) => (a.start_time ?? "").localeCompare(b.start_time ?? ""));
   }, [classSchedules, selectedDate]);
 
   const scheduleOptions = useMemo(
     () =>
       schedulesForDate.map((s) => ({
         value: s.id,
-        label: `${s.start_time.slice(0, 5)} - ${s.end_time.slice(0, 5)}`,
+        label: `${(s.start_time ?? "??").slice(0, 5)} - ${(s.end_time ?? "??").slice(0, 5)}`,
       })),
     [schedulesForDate],
   );

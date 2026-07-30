@@ -82,7 +82,7 @@ export const useAttendanceStore = create<AttendanceState>((set) => ({
   updateSessionStudent: (enrollmentId, entry) =>
     set((state) => ({
       sessionStudents: state.sessionStudents.map((s) =>
-        s.enrollmentId === enrollmentId ? { ...s, ...entry } : s,
+        s.enrollmentId === enrollmentId ? { ...s, ...entry, isTouched: true } : s,
       ),
     })),
   markAllPresent: (presentStatusId) =>
@@ -94,6 +94,7 @@ export const useAttendanceStore = create<AttendanceState>((set) => ({
           ...s,
           attendanceStatusId: presentStatusId,
           absenceTypeId: null,
+          isTouched: true,
         };
       }),
       sessionError: null,

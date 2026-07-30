@@ -64,9 +64,14 @@ export const useGradingStore = create<GradingState>((set) => ({
   setMaxScore: (maxScore) => set({ maxScore }),
   updateRosterEntry: (enrollmentId, entry) =>
     set((state) => ({
-      roster: state.roster.map((r) =>
-        r.enrollmentId === enrollmentId ? { ...r, ...entry, isDirty: true } : r,
-      ),
+      roster: state.roster.map((r) => {
+        if (r.enrollmentId !== enrollmentId) return r;
+        const current = { ...r, ...entry };
+        const changed =
+          entry.numericScore !== undefined && entry.numericScore !== r.originalNumericScore ||
+          entry.observation !== undefined && entry.observation !== r.originalObservation;
+        return { ...current, isDirty: changed };
+      }),
     })),
   setLoading: (loading) => set({ isLoading: loading }),
   setSaving: (saving) => set({ isSaving: saving }),

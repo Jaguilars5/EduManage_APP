@@ -8,6 +8,7 @@ export type ScheduleWindowLockReason =
   | "before_class"
   | "after_class"
   | "past_registered"
+  | "future_date"
   | null;
 
 const toIsoDate = (date: Date): string => {
@@ -38,7 +39,7 @@ export function getScheduleWindowLockReason(
   if (!ctx) return null;
 
   const { attendanceDate, startTime, endTime } = ctx;
-  if (attendanceDate > today) return null;
+  if (attendanceDate > today) return "future_date";
 
   if (attendanceDate < today) {
     return "past_registered";
@@ -69,6 +70,13 @@ export function canEditAttendanceStatus(
   const timeLabel = formatTimeRange(ctx.startTime, ctx.endTime);
   const lockReason = getScheduleWindowLockReason(ctx, today, now);
   const hasRegistered = entry.originalAttendanceStatusId !== null;
+
+  if (lockReason === "future_date") {
+    return {
+      allowed: false,
+      reason: "No se puede registrar asistencia para una fecha futura.",
+    };
+  }
 
   if (lockReason === "before_class") {
     return {
@@ -125,6 +133,10 @@ export function getScheduleWindowMessage(
 
   const timeLabel = formatTimeRange(ctx.startTime, ctx.endTime);
   const lockReason = getScheduleWindowLockReason(ctx, today, now);
+
+  if (lockReason === "future_date") {
+    return `Fecha futura (${ctx.attendanceDate}). No se puede registrar asistencia.`;
+  }
 
   if (lockReason === "before_class") {
     return `Horario: ${timeLabel}. La clase aún no ha comenzado; no puede registrar asistencia todavía.`;

@@ -71,7 +71,8 @@ export const gradingReplicateService = {
        FROM student_notes
        WHERE sync_status = 'pending'
        ORDER BY updated_at ASC
-       LIMIT ${SYNC_BATCH_SIZE}`,
+       LIMIT ?`,
+      SYNC_BATCH_SIZE,
     );
 
     if (rows.length === 0) return 0;

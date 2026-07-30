@@ -179,7 +179,11 @@ apiClient.interceptors.response.use(
         return apiClient(originalRequest);
       } catch (refreshError) {
         processQueue(refreshError, null);
-        await getTokenManager().clearTokens();
+        try {
+          await getTokenManager().clearTokens();
+        } catch {
+          // limpieza de tokens no debe enmascarar el error original
+        }
         return Promise.reject(refreshError);
       } finally {
         isRefreshing = false;

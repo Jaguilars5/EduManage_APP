@@ -30,7 +30,7 @@ function mapSessionStudent(
     absenceTypeId: absenceId,
     originalAbsenceTypeId: absenceId,
     observation: att?.observation ?? "",
-    syncVersion: att?.sync_version ?? 1,
+    syncVersion: att?.sync_version ?? 0,
   };
 }
 
@@ -52,14 +52,15 @@ export const attendanceApi = {
   },
 
   async fetchClassSchedules(tssId: number): Promise<ClassSchedule[]> {
-    const { data } = await apiClient.get<
-      ResponseApi<PaginatedData<ClassSchedule>>
-    >(
-      `/api/academic/class-schedules/?teacher_subject_section=${tssId}&page_size=${DEFAULT_PAGE_SIZE}`,
-    );
-    return (data.data?.results ?? []).filter(
-      (s) => s.teacher_subject_section === tssId,
-    );
+    const all: ClassSchedule[] = [];
+    let url: string | null = `/api/academic/class-schedules/?teacher_subject_section=${tssId}&page_size=${DEFAULT_PAGE_SIZE}`;
+    while (url) {
+      const res: { data: ResponseApi<PaginatedData<ClassSchedule>> } = await apiClient.get(url);
+      const page: PaginatedData<ClassSchedule> | undefined = res.data.data;
+      all.push(...(page?.results ?? []));
+      url = page?.next ?? null;
+    }
+    return all.filter((s) => s.teacher_subject_section === tssId);
   },
 
   async fetchAttendanceSession(

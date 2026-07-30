@@ -58,8 +58,9 @@ export const attendanceRepo = {
       id: number;
       code: string;
       name: string;
-    }>("SELECT * FROM attendance_statuses");
-    return rows.map((s) => ({ ...s, is_active: true }));
+      is_active: number;
+    }>("SELECT id, code, name, is_active FROM attendance_statuses");
+    return rows.map((s) => ({ ...s, is_active: !!s.is_active }));
   },
 
   async cacheAbsenceTypes(items: AbsenceType[]): Promise<void> {
@@ -82,8 +83,9 @@ export const attendanceRepo = {
       id: number;
       code: string;
       name: string;
-    }>("SELECT * FROM absence_types");
-    return rows.map((t) => ({ ...t, is_active: true }));
+      is_active: number;
+    }>("SELECT id, code, name, is_active FROM absence_types");
+    return rows.map((t) => ({ ...t, is_active: !!t.is_active }));
   },
 
   async cacheClassSchedules(items: ClassSchedule[]): Promise<void> {
@@ -109,8 +111,8 @@ export const attendanceRepo = {
       id: number;
       teacher_subject_section_id: number;
       day_of_week: number;
-      start_time: string;
-      end_time: string;
+      start_time: string | null;
+      end_time: string | null;
       is_active: number;
     }>(
       `SELECT id, teacher_subject_section_id, day_of_week, start_time, end_time, is_active
@@ -127,33 +129,10 @@ export const attendanceRepo = {
     }));
   },
 
-  async clearStaleLocalPending(
-    tssId: number,
-    periodId: number,
-    date: string,
-    classScheduleId: number,
-  ): Promise<void> {
-    const db = getDb();
-    const queued = await queueService.getPendingRecordUuids();
-    const rows = await db.getAllAsync<{ uuid: string }>(
-      `SELECT uuid FROM attendance
-       WHERE teacher_subject_section_id = ? AND attendance_date = ? AND academic_period_id = ?
-         AND sync_status = 'pending'
-         AND (class_schedule_id = ? OR class_schedule_id IS NULL)`,
-      tssId,
-      date,
-      periodId,
-      classScheduleId,
-    );
-
-    for (const row of rows) {
-      if (!queued.has(row.uuid)) {
-        await db.runAsync(
-          `UPDATE attendance SET sync_status = 'synced' WHERE uuid = ?`,
-          row.uuid,
-        );
-      }
-    }
+  async clearStaleLocalPending(): Promise<void> {
+    // Attendance usa push directo (replicate), no sync_queue.
+    // Los registros pending se limpian cuando pushDirtyDocuments tiene éxito.
+    // Esta función es no-op para attendance.
   },
 
   async cacheAttendanceSession(
@@ -202,7 +181,7 @@ export const attendanceRepo = {
         att.absence_type ?? null,
         session.date,
         att.observation ?? "",
-        att.sync_version ?? 1,
+        att.sync_version ?? 0,
         session.class_schedule?.id ?? null,
       );
     }
@@ -231,7 +210,7 @@ export const attendanceRepo = {
       `SELECT e.id as enrollment_id, e.student_name,
               a.uuid, a.id, a.attendance_status_id, a.absence_type_id,
               COALESCE(a.observation, '') as observation,
-              COALESCE(a.sync_version, 1) as sync_version,
+               COALESCE(a.sync_version, 0) as sync_version,
               COALESCE(a.sync_status, 'pending') as sync_status
        FROM enrollments e
        LEFT JOIN attendance a
@@ -307,8 +286,6 @@ export const attendanceRepo = {
     );
     if (pendingUuids.size === 0) return students;
 
-    const queuedUuids = await queueService.getPendingRecordUuids();
-
     const scheduleFilter =
       classScheduleId != null
         ? " AND (class_schedule_id = ? OR class_schedule_id IS NULL)"
@@ -341,11 +318,7 @@ export const attendanceRepo = {
 
     return students.map((student) => {
       const local = localByEnrollment.get(student.enrollmentId);
-      if (
-        !local ||
-        !pendingUuids.has(local.uuid) ||
-        !queuedUuids.has(local.uuid)
-      ) {
+      if (!local || !pendingUuids.has(local.uuid)) {
         return student;
       }
       return {
@@ -356,6 +329,7 @@ export const attendanceRepo = {
         absenceTypeId: local.absence_type_id,
         observation: local.observation,
         syncVersion: local.sync_version,
+        isTouched: true,
       };
     });
   },
@@ -369,38 +343,47 @@ export const attendanceRepo = {
     classScheduleId?: number,
   ): Promise<string[]> {
     const db = getDb();
-    const changedRecords = records.filter((r) => r.attendanceStatusId !== null);
+    const changedRecords = records.filter((r) => r.isTouched);
+
+    if (changedRecords.length === 0) return [];
 
     const savedUuids: string[] = [];
 
-    for (const record of changedRecords) {
-      const uuid = record.attendanceUuid ?? generateUUID();
-      savedUuids.push(uuid);
+    await db.execAsync("BEGIN");
+    try {
+      for (const record of changedRecords) {
+        const uuid = record.attendanceUuid ?? generateUUID();
+        savedUuids.push(uuid);
 
-      const existing = await db.getFirstAsync<{ sync_version: number }>(
-        "SELECT sync_version FROM attendance WHERE uuid = ?",
-        uuid,
-      );
-      const baseRev = existing?.sync_version ?? record.syncVersion;
+        const existing = await db.getFirstAsync<{ sync_version: number }>(
+          "SELECT sync_version FROM attendance WHERE uuid = ?",
+          uuid,
+        );
+        const baseRev = existing?.sync_version ?? record.syncVersion;
 
-      await db.runAsync(
-        `INSERT OR REPLACE INTO attendance 
-          (uuid, id, enrollment_id, teacher_subject_section_id, academic_period_id,
-           attendance_status_id, absence_type_id, attendance_date, observation,
-           sync_version, sync_status, device_origin, class_schedule_id, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'mobile', ?, datetime('now'))`,
-        uuid,
-        record.attendanceId ?? null,
-        record.enrollmentId,
-        tssId,
-        periodId,
-        record.attendanceStatusId,
-        record.absenceTypeId ?? null,
-        date,
-        record.observation,
-        baseRev,
-        classScheduleId ?? null,
-      );
+        await db.runAsync(
+          `INSERT OR REPLACE INTO attendance 
+            (uuid, id, enrollment_id, teacher_subject_section_id, academic_period_id,
+             attendance_status_id, absence_type_id, attendance_date, observation,
+             sync_version, sync_status, device_origin, class_schedule_id, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'mobile', ?, datetime('now'))`,
+          uuid,
+          record.attendanceId ?? null,
+          record.enrollmentId,
+          tssId,
+          periodId,
+          record.attendanceStatusId,
+          record.absenceTypeId ?? null,
+          date,
+          record.observation,
+          baseRev,
+          classScheduleId ?? null,
+        );
+      }
+      await db.execAsync("COMMIT");
+    } catch (err) {
+      await db.execAsync("ROLLBACK");
+      throw err;
     }
 
     if (isOnline) {

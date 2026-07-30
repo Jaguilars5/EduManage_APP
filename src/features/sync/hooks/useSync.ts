@@ -72,7 +72,7 @@ export const useSync = () => {
   useEffect(() => {
     syncService.getSyncTimestamp().then((ts) => {
       setLastSyncAt(ts);
-    });
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {

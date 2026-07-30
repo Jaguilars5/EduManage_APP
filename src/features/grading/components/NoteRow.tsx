@@ -44,7 +44,7 @@ export default function NoteRow({
       return;
     }
 
-    const cleaned = text.replace(/[^0-9.]/g, "");
+    const cleaned = text.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1");
     if (cleaned === "" || cleaned === ".") {
       onScoreChange(null);
       return;

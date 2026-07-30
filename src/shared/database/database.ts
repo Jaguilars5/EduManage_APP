@@ -66,6 +66,10 @@ const createSerializedDb = (real: NativeSqliteDb): AppDatabase => {
   let chain: Promise<unknown> = Promise.resolve();
 
   function enqueue<T>(op: () => Promise<T>): Promise<T> {
+    chain = chain.then(
+      () => undefined,
+      () => undefined,
+    );
     const result = chain.then(() => runWithRetry(op));
     chain = result.then(
       () => undefined,
@@ -116,6 +120,28 @@ async function configureDatabase(realDb: NativeSqliteDb): Promise<void> {
     0,
     12,
   );
+}
+
+export async function resetDatabase(): Promise<void> {
+  if (!db && !nativeDb) return;
+
+  const SQLite: typeof import("expo-sqlite") = require("expo-sqlite");
+
+  const hadNativeDb = nativeDb != null;
+  await closeNativeDatabase();
+
+  db = null;
+  initPromise = null;
+
+  if (hadNativeDb && typeof SQLite.deleteDatabaseAsync === "function") {
+    await runWithRetry(
+      () => SQLite.deleteDatabaseAsync(DB_NAME) as Promise<void>,
+      0,
+      12,
+    );
+  }
+
+  await initDatabase();
 }
 
 export function isDbReady(): boolean {
@@ -174,13 +200,11 @@ const runMigrations = async (): Promise<void> => {
 
   for (const migration of MIGRATIONS) {
     if (migration.version > (currentVersion?.version ?? 0)) {
-      for (const statement of migration.statements) {
-        await localDb.execAsync(statement);
-      }
-      await localDb.runAsync(
-        "INSERT INTO schema_migrations (version) VALUES (?)",
-        migration.version,
+      const stmts = migration.statements.map((s) => s.trim()).filter(Boolean);
+      stmts.push(
+        `INSERT INTO schema_migrations (version) VALUES (${migration.version})`,
       );
+      await localDb.execAsync(`BEGIN; ${stmts.join(";")}; COMMIT;`);
     }
   }
 };

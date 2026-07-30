@@ -40,12 +40,15 @@ export const gradingApi = {
   },
 
   async fetchActivities(tssId: number): Promise<EvaluativeActivity[]> {
-    const { data } = await apiClient.get<
-      ResponseApi<PaginatedData<EvaluativeActivity>>
-    >(
-      `/api/grading/evaluative-activities/?teacher_subject_section=${tssId}&page_size=${DEFAULT_PAGE_SIZE}`,
-    );
-    return data.data?.results ?? [];
+    const all: EvaluativeActivity[] = [];
+    let url: string | null = `/api/grading/evaluative-activities/?teacher_subject_section=${tssId}&page_size=${DEFAULT_PAGE_SIZE}`;
+    while (url) {
+      const res: { data: ResponseApi<PaginatedData<EvaluativeActivity>> } = await apiClient.get(url);
+      const page: PaginatedData<EvaluativeActivity> | undefined = res.data.data;
+      all.push(...(page?.results ?? []));
+      url = page?.next ?? null;
+    }
+    return all;
   },
 
   async fetchRosterWithContext(
@@ -66,12 +69,15 @@ export const gradingApi = {
   async fetchExistingNotes(
     activityId: number,
   ): Promise<RawStudentNote[]> {
-    const { data } = await apiClient.get<
-      ResponseApi<PaginatedData<RawStudentNote>>
-    >(
-      `/api/grading/student-notes/?evaluative_activity=${activityId}&page_size=${DEFAULT_PAGE_SIZE}`,
-    );
-    return data.data?.results ?? [];
+    const all: RawStudentNote[] = [];
+    let url: string | null = `/api/grading/student-notes/?evaluative_activity=${activityId}&page_size=${DEFAULT_PAGE_SIZE}`;
+    while (url) {
+      const res: { data: ResponseApi<PaginatedData<RawStudentNote>> } = await apiClient.get(url);
+      const page: PaginatedData<RawStudentNote> | undefined = res.data.data;
+      all.push(...(page?.results ?? []));
+      url = page?.next ?? null;
+    }
+    return all;
   },
 
   async extendDueDate(

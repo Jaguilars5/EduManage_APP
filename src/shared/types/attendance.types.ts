@@ -56,8 +56,8 @@ export interface ClassSchedule {
   id: number;
   teacher_subject_section: number;
   day_of_week: number;
-  start_time: string;
-  end_time: string;
+  start_time: string | null;
+  end_time: string | null;
   is_active: boolean;
 }
 
@@ -83,6 +83,7 @@ export interface AttendanceSessionStudent {
   originalAbsenceTypeId: number | null;
   observation: string;
   syncVersion: number;
+  isTouched?: boolean;
 }
 
 export interface AttendanceSessionResponse {

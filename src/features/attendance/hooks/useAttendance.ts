@@ -11,14 +11,16 @@ import {
   isAttendanceStatusChanging,
 } from "../utils/scheduleWindow";
 
-const syncWithSession = (tss: { id: number }[]) => {
+import type { TeacherSubjectSection } from "../../../shared/types/attendance.types";
+
+const syncWithSession = (tss: TeacherSubjectSection[]) => {
   const session = useSessionStore.getState();
   const store = useAttendanceStore.getState();
 
   const subject = session.selectedSubject;
   if (subject) {
     const matched = tss.find((t) => t.id === subject.id);
-    store.setSelectedTss((matched as any) ?? subject);
+    store.setSelectedTss(matched ?? subject);
   }
   if (session.currentPeriod) {
     store.setSelectedPeriod(session.currentPeriod);
@@ -92,19 +94,20 @@ export const useAttendance = () => {
       periodId: number,
       classScheduleId: number,
     ) => {
-      store.setLoading(true);
-      store.setSessionError(null);
+      const st = useAttendanceStore.getState();
+      st.setLoading(true);
+      st.setSessionError(null);
       try {
-        const tss = store.tssOptions.find((t) => t.id === tssId);
+        const tss = st.tssOptions.find((t) => t.id === tssId);
         const sectionId = tss?.subject_offering_section;
         if (!sectionId) return;
 
-        const schedule = store.classSchedules.find((s) => s.id === classScheduleId);
-        store.setScheduleWindow(
+        const schedule = st.classSchedules.find((s) => s.id === classScheduleId);
+        st.setScheduleWindow(
           schedule
             ? {
-                startTime: schedule.start_time,
-                endTime: schedule.end_time,
+                startTime: schedule.start_time ?? "",
+                endTime: schedule.end_time ?? "",
                 attendanceDate: date,
               }
             : null,
@@ -118,12 +121,12 @@ export const useAttendance = () => {
           sectionId,
           isConnected,
         );
-        store.setSessionStudents(students);
+        st.setSessionStudents(students);
       } finally {
-        store.setLoading(false);
+        useAttendanceStore.getState().setLoading(false);
       }
     },
-    [isConnected, store.tssOptions, store.classSchedules],
+    [isConnected],
   );
 
   const updateSessionStudent = useCallback(
@@ -235,13 +238,12 @@ export const useAttendance = () => {
           classScheduleId,
         );
         if (isConnected && classScheduleId) {
-          // Recargar tras liberar la cola de escrituras del guardado.
-          setTimeout(() => {
-            void loadSession(tss.id, date, period.id, classScheduleId);
-          }, 100);
+          // Cargar siempre después de guardar — la serialized DB garantiza que
+          // la escritura ya se completó cuando loadSession lee los datos.
+          await loadSession(tss.id, date, period.id, classScheduleId);
         }
       } finally {
-        state.setSaving(false);
+        useAttendanceStore.getState().setSaving(false);
       }
     },
     [isConnected, loadSession],
@@ -285,13 +287,15 @@ async function loadOptionsFromCache(): Promise<void> {
     id: number;
     code: string;
     name: string;
-  }>("SELECT * FROM attendance_statuses");
+    is_active: number;
+  }>("SELECT id, code, name, is_active FROM attendance_statuses");
 
   const types = await db.getAllAsync<{
     id: number;
     code: string;
     name: string;
-  }>("SELECT * FROM absence_types");
+    is_active: number;
+  }>("SELECT id, code, name, is_active FROM absence_types");
 
   const store = useAttendanceStore.getState();
   store.setTssOptions(
@@ -329,7 +333,7 @@ async function loadOptionsFromCache(): Promise<void> {
       id: s.id,
       code: s.code,
       name: s.name,
-      is_active: true,
+      is_active: !!s.is_active,
     })),
   );
   store.setAbsenceTypes(
@@ -337,7 +341,7 @@ async function loadOptionsFromCache(): Promise<void> {
       id: t.id,
       code: t.code,
       name: t.name,
-      is_active: true,
+      is_active: !!t.is_active,
     })),
   );
 }
